@@ -1,0 +1,16 @@
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local IDE & environment config
+*.iml
+.idea/
+local.properties
+.DS_Store
+captures/
+*.hprof
+*.jks
+*.keystore
+.agent/

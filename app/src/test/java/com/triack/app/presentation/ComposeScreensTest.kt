@@ -1,0 +1,279 @@
+package com.triack.app.presentation
+
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
+import com.triack.app.core.designsystem.theme.TriackColors
+import com.triack.app.core.designsystem.theme.TriackTheme
+import com.triack.app.domain.model.AniListAuthState
+import com.triack.app.domain.model.DashboardSnapshot
+import com.triack.app.domain.model.GenreSliceUi
+import com.triack.app.domain.model.HeatmapDayCell
+import com.triack.app.domain.model.HeatmapIntensity
+import com.triack.app.domain.model.MediaDetailBundle
+import com.triack.app.domain.model.MediaItem
+import com.triack.app.domain.model.MediaSource
+import com.triack.app.domain.model.MediaType
+import com.triack.app.domain.model.TrackingState
+import com.triack.app.domain.model.TrackingStatus
+import com.triack.app.domain.model.WeeklyActivityPoint
+import com.triack.app.domain.security.ApiCredentialsSnapshot
+import com.triack.app.presentation.dashboard.DashboardIntent
+import com.triack.app.presentation.dashboard.DashboardScreen
+import com.triack.app.presentation.dashboard.DashboardUiState
+import com.triack.app.presentation.detail.MediaDetailIntent
+import com.triack.app.presentation.detail.MediaDetailScreen
+import com.triack.app.presentation.detail.MediaDetailUiState
+import com.triack.app.presentation.detail.SeasonGroupUi
+import com.triack.app.presentation.detail.components.SwipeToMarkPill
+import com.triack.app.presentation.library.LibraryIntent
+import com.triack.app.presentation.library.LibraryScreen
+import com.triack.app.presentation.library.LibraryUiState
+import com.triack.app.presentation.search.SearchIntent
+import com.triack.app.presentation.search.SearchScreen
+import com.triack.app.presentation.search.SearchUiState
+import com.triack.app.presentation.search.components.ApiVaultBottomSheet
+import kotlinx.collections.immutable.persistentListOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
+class ComposeScreensTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `LibraryScreen renders empty state and dispatches LoadShowcaseLibrary click`() {
+        var showcaseRequested = false
+        composeRule.setContent {
+            TriackTheme {
+                LibraryScreen(
+                    uiState = LibraryUiState(isLoading = false),
+                    snackbarHostState = SnackbarHostState(),
+                    onOpenMediaDetail = {},
+                    onOpenSearch = {},
+                    onIntent = { intent ->
+                        if (intent is LibraryIntent.LoadShowcaseLibrary) showcaseRequested = true
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithText("Load Sample Library").assertIsDisplayed().performClick()
+        assertTrue(showcaseRequested)
+    }
+
+    @Test
+    fun `LibraryScreen CustomMediaAddSheet disables submit while title blank and creates entry once filled`() {
+        var createdTitle: String? = null
+        composeRule.setContent {
+            TriackTheme {
+                LibraryScreen(
+                    uiState = LibraryUiState(isLoading = false, isCustomAddOpen = true),
+                    snackbarHostState = SnackbarHostState(),
+                    onOpenMediaDetail = {},
+                    onOpenSearch = {},
+                    onIntent = { intent ->
+                        if (intent is LibraryIntent.CreateCustomMedia) {
+                            createdTitle = intent.title
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Add & Open Tracker").assertIsNotEnabled()
+        composeRule.onNodeWithText("Title").performTextInput("Andor")
+        composeRule.onNodeWithText("Add & Open Tracker").assertIsEnabled().performClick()
+        assertEquals("Andor", createdTitle)
+    }
+
+    @Test
+    fun `MediaDetailScreen displays adaptive Season Accordion and Swipe-to-Mark pill`() {
+        val media = MediaItem(
+            id = "anilist_anime_154587",
+            externalId = "154587",
+            source = MediaSource.ANILIST,
+            mediaType = MediaType.ANIME,
+            title = "Frieren: Beyond Journey's End",
+            totalUnits = 28,
+            totalSeasons = 1,
+            unitRuntimeMinutes = 24,
+            genres = persistentListOf("Adventure", "Drama"),
+        )
+        val bundle = MediaDetailBundle(
+            media = media,
+            status = TrackingStatus(
+                mediaId = media.id,
+                state = TrackingState.IN_PROGRESS,
+                currentUnit = 5,
+                currentSeason = 1,
+            ),
+        )
+
+        composeRule.setContent {
+            TriackTheme {
+                MediaDetailScreen(
+                    uiState = MediaDetailUiState(
+                        isLoading = false,
+                        bundle = bundle,
+                        seasons = persistentListOf(
+                            SeasonGroupUi(1, "Season 1", 1, 28, isExpanded = false),
+                        ),
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onIntent = { _: MediaDetailIntent -> },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Frieren: Beyond Journey's End").assertIsDisplayed()
+        composeRule.onNodeWithText("Swipe to Mark Episode 6").assertIsDisplayed()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Season 1"))
+        composeRule.onNodeWithText("Season 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `SwipeToMarkPill supports direct click under reduced motion for Switch Access and TalkBack parity`() {
+        var confirmed = false
+        composeRule.setContent {
+            TriackTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    SwipeToMarkPill(
+                        nextUnitLabel = "Episode 6",
+                        accentColor = TriackColors.ChampagneAmber,
+                        isCompleted = false,
+                        onSwipeConfirmed = { confirmed = true },
+                        onOpenPrecisionStepper = {},
+                        onRewatch = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Mark Episode 6").performClick()
+        assertTrue(confirmed)
+    }
+
+    @Test
+    fun `DashboardScreen renders Bento metrics, Donut chart, and Obsidian heatmap`() {
+        val snapshot = DashboardSnapshot(
+            currentStreakDays = 7,
+            totalHoursConsumed = 18.5f,
+            totalUnitsLogged = 42,
+            completedTitlesCount = 3,
+            weeklyActivity = persistentListOf(
+                WeeklyActivityPoint("2026-12-15", "Tu", 2, 48, 2),
+                WeeklyActivityPoint("2026-12-16", "We", 4, 96, 4),
+                WeeklyActivityPoint("2026-12-17", "Th", 1, 24, 1),
+                WeeklyActivityPoint("2026-12-18", "Fr", 3, 72, 3),
+                WeeklyActivityPoint("2026-12-19", "Sa", 6, 144, 6),
+                WeeklyActivityPoint("2026-12-20", "Su", 5, 120, 5),
+                WeeklyActivityPoint("2026-12-21", "Mo", 3, 72, 3),
+            ),
+            heatmapCells = persistentListOf(
+                HeatmapDayCell("2026-12-21", 0, 0, 3, 72, HeatmapIntensity.HIGH),
+            ),
+            genreSlices = persistentListOf(
+                GenreSliceUi(0, "Sci-Fi", 2, 20, 600, 0.6f, 0xFFE8C57BL),
+                GenreSliceUi(1, "Drama", 2, 12, 400, 0.4f, 0xFFB7BEC9L),
+            ),
+        )
+
+        composeRule.setContent {
+            TriackTheme {
+                DashboardScreen(
+                    uiState = DashboardUiState(
+                        isLoading = false,
+                        snapshot = snapshot,
+                    ),
+                    onIntent = { _: DashboardIntent -> },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Pulse").assertIsDisplayed()
+        composeRule.onNodeWithText("18.5h").assertIsDisplayed()
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Genre Distribution"))
+        composeRule.onNodeWithText("Genre Distribution").assertIsDisplayed()
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Obsidian Heatmap"))
+        composeRule.onNodeWithText("Obsidian Heatmap").assertIsDisplayed()
+    }
+
+    @Test
+    fun `SearchScreen renders Multi-Source UI and opens Vault modal intent`() {
+        var vaultOpened = false
+        composeRule.setContent {
+            TriackTheme {
+                SearchScreen(
+                    uiState = SearchUiState(),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { intent ->
+                        if (intent is SearchIntent.OpenVaultSheet) vaultOpened = true
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discover").assertIsDisplayed()
+        composeRule.onNodeWithText("Vault").assertIsDisplayed().performClick()
+        assertTrue(vaultOpened)
+    }
+
+    @Test
+    fun `ApiVaultBottomSheet requires explicit dialog confirmation before erasing vault keys`() {
+        var vaultCleared = false
+        composeRule.setContent {
+            TriackTheme {
+                ApiVaultBottomSheet(
+                    credentials = ApiCredentialsSnapshot(tmdbApiKey = "secret_key", isLoaded = true),
+                    aniListAuthState = AniListAuthState.Disconnected,
+                    onDismiss = {},
+                    onSaveTmdbKey = {},
+                    onSaveMetronCredentials = { _, _ -> },
+                    onLaunchAniListOAuth = {},
+                    onValidateManualToken = {},
+                    onDisconnectAniList = {},
+                    onClearVault = { vaultCleared = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Purge All Stored Vault Keys")
+            .performScrollTo()
+            .performClick()
+
+        assertFalse(vaultCleared)
+        composeRule.onNodeWithText("Erase All Vault Keys?").assertIsDisplayed()
+        composeRule.onNodeWithText("Erase Keys").performClick()
+        assertTrue(vaultCleared)
+    }
+}

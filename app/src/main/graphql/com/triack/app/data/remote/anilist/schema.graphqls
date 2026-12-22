@@ -1,0 +1,96 @@
+schema {
+  query: Query
+}
+
+type Query {
+  Page(page: Int, perPage: Int): Page
+  Viewer: User
+}
+
+type Page {
+  pageInfo: PageInfo
+  media(search: String, sort: [MediaSort], isAdult: Boolean): [Media]
+}
+
+type PageInfo {
+  total: Int
+  perPage: Int
+  currentPage: Int
+  lastPage: Int
+  hasNextPage: Boolean
+}
+
+enum MediaSort {
+  ID
+  POPULARITY_DESC
+  SEARCH_MATCH
+}
+
+enum MediaType {
+  ANIME
+  MANGA
+}
+
+enum MediaFormat {
+  TV
+  TV_SHORT
+  MOVIE
+  SPECIAL
+  OVA
+  ONA
+  MUSIC
+  MANGA
+  NOVEL
+  ONE_SHOT
+}
+
+type Media {
+  id: Int!
+  type: MediaType
+  format: MediaFormat
+  episodes: Int
+  chapters: Int
+  volumes: Int
+  countryOfOrigin: String
+  averageScore: Int
+  seasonYear: Int
+  description(asHtml: Boolean): String
+  genres: [String]
+  title: MediaTitle
+  coverImage: MediaCoverImage
+  bannerImage: String
+  studios(isMain: Boolean): StudioConnection
+}
+
+type MediaTitle {
+  userPreferred: String
+  english: String
+  romaji: String
+  native: String
+}
+
+type MediaCoverImage {
+  extraLarge: String
+  large: String
+  medium: String
+}
+
+type StudioConnection {
+  nodes: [Studio]
+}
+
+type Studio {
+  id: Int!
+  name: String!
+}
+
+type User {
+  id: Int!
+  name: String!
+  avatar: UserAvatar
+}
+
+type UserAvatar {
+  large: String
+  medium: String
+}

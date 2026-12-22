@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="triack_void">#08080A</color>
+    <color name="triack_elevated">#101014</color>
+    <color name="triack_gold">#DEC078</color>
+</resources>

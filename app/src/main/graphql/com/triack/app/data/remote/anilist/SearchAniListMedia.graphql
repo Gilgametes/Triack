@@ -1,0 +1,33 @@
+query SearchAniListMedia($search: String!, $perPage: Int!) {
+  Page(page: 1, perPage: $perPage) {
+    media(search: $search, sort: [SEARCH_MATCH, POPULARITY_DESC], isAdult: false) {
+      id
+      type
+      format
+      episodes
+      chapters
+      volumes
+      countryOfOrigin
+      averageScore
+      seasonYear
+      description(asHtml: false)
+      genres
+      title {
+        userPreferred
+        english
+        romaji
+        native
+      }
+      coverImage {
+        extraLarge
+        large
+      }
+      bannerImage
+      studios(isMain: true) {
+        nodes {
+          name
+        }
+      }
+    }
+  }
+}
