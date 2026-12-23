@@ -1,6 +1,7 @@
 package com.triack.app.data.local
 
 import androidx.room.TypeConverter
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaSource
 import com.triack.app.domain.model.MediaType
 import com.triack.app.domain.model.TrackingState
@@ -12,6 +13,12 @@ class TriackTypeConverters {
 
     @TypeConverter
     fun toMediaType(raw: String?): MediaType = MediaType.fromNameOrDefault(raw)
+
+    @TypeConverter
+    fun fromBookTrackingUnit(value: BookTrackingUnit): String = value.name
+
+    @TypeConverter
+    fun toBookTrackingUnit(raw: String?): BookTrackingUnit = BookTrackingUnit.fromNameOrDefault(raw)
 
     @TypeConverter
     fun fromMediaSource(value: MediaSource): String = value.name

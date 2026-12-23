@@ -224,25 +224,20 @@ class ViewModelsUnitTest {
                 searchRepository = searchRepo,
                 mediaTrackingRepository = InMemoryTrackingRepository(),
                 secureKeyStore = fakeKeyStore,
-                aniListOAuthManager = AniListOAuthManager(
-                    deepLinkBus = AniListDeepLinkBus(),
-                    apolloClient = ApolloClient.Builder().serverUrl("https://localhost/").build(),
-                    secureKeyStore = fakeKeyStore,
-                ),
             )
 
             vm.onIntent(SearchIntent.QueryChanged("frieren"))
             vm.onIntent(SearchIntent.SubmitSearch)
             advanceUntilIdle()
 
-            assertEquals(2, vm.uiState.value.visibleSections.size)
+            assertEquals(2, vm.uiState.value.visibleResults.size)
 
-            vm.onIntent(SearchIntent.SelectSourceFilter(MediaSource.TMDB))
-            assertEquals(1, vm.uiState.value.visibleSections.size)
-            assertEquals(MediaSource.TMDB, vm.uiState.value.visibleSections.first().source)
+            vm.onIntent(SearchIntent.SelectCategory(com.triack.app.presentation.search.SearchMediaCategory.MOVIES))
+            assertEquals(1, vm.uiState.value.visibleResults.size)
+            assertEquals(MediaType.MOVIE, vm.uiState.value.visibleResults.first().mediaType)
 
             vm.onIntent(SearchIntent.ClearQuery)
-            assertEquals(0, vm.uiState.value.visibleSections.size)
+            assertEquals(0, vm.uiState.value.visibleResults.size)
         }
 
     private class InMemoryTrackingRepository : MediaTrackingRepository {

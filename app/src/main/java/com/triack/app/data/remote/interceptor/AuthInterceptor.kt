@@ -60,6 +60,16 @@ class AuthInterceptor @Inject constructor(
                     requestBuilder.header("Authorization", Credentials.basic(username, password))
                 }
             }
+
+            host == ApiHosts.GOOGLE_BOOKS_API && url.encodedPath.startsWith("/books/") -> {
+                val booksKey = snapshot.googleBooksApiKey
+                if (!booksKey.isNullOrBlank() && url.queryParameter("key").isNullOrBlank()) {
+                    val authedUrl = url.newBuilder()
+                        .addQueryParameter("key", booksKey)
+                        .build()
+                    requestBuilder.url(authedUrl)
+                }
+            }
         }
 
         return chain.proceed(requestBuilder.build())

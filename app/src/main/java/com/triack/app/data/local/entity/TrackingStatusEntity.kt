@@ -6,6 +6,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.TrackingState
 
 @Immutable
@@ -34,6 +35,8 @@ data class TrackingStatusEntity(
     val currentUnit: Int,
     @ColumnInfo(name = "current_season")
     val currentSeason: Int = 1,
+    @ColumnInfo(name = "book_unit_mode")
+    val bookUnitMode: BookTrackingUnit = BookTrackingUnit.PAGES,
     @ColumnInfo(name = "rewatch_count")
     val rewatchCount: Int = 0,
     @ColumnInfo(name = "user_rating")

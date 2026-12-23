@@ -133,6 +133,7 @@ class DataStoreSecureKeyStore @Inject constructor(
             aniListClientId = decryptKey(VaultKey.ANILIST_CLIENT_ID),
             metronUsername = decryptKey(VaultKey.METRON_USERNAME),
             metronPassword = decryptKey(VaultKey.METRON_PASSWORD),
+            googleBooksApiKey = decryptKey(VaultKey.GOOGLE_BOOKS_API_KEY),
             isLoaded = true,
         )
     }
@@ -144,5 +145,6 @@ class DataStoreSecureKeyStore @Inject constructor(
             VaultKey.ANILIST_CLIENT_ID -> snapshot.aniListClientId
             VaultKey.METRON_USERNAME -> snapshot.metronUsername
             VaultKey.METRON_PASSWORD -> snapshot.metronPassword
+            VaultKey.GOOGLE_BOOKS_API_KEY -> snapshot.googleBooksApiKey
         }
 }

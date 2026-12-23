@@ -1,4 +1,4 @@
-package com.triack.app.presentation.search.components
+package com.triack.app.presentation.settings
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -9,31 +9,37 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,40 +48,68 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.AniListAuthState
-import com.triack.app.domain.security.ApiCredentialsSnapshot
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ApiVaultBottomSheet(
-    credentials: ApiCredentialsSnapshot,
-    aniListAuthState: AniListAuthState,
-    onDismiss: () -> Unit,
-    onSaveTmdbKey: (String) -> Unit,
-    onSaveMetronCredentials: (String, String) -> Unit,
-    onLaunchAniListOAuth: (clientId: String) -> Unit,
-    onValidateManualToken: (token: String) -> Unit,
-    onDisconnectAniList: () -> Unit,
-    onClearVault: () -> Unit,
+fun SettingsVaultRoute(
+    onNavigateBack: () -> Unit,
+    viewModel: SettingsVaultViewModel = hiltViewModel(),
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    LaunchedEffect(viewModel) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is SettingsVaultEffect.LaunchAniListCustomTabs ->
+                    viewModel.launchCustomTabsAuth(context, effect.clientId)
+                is SettingsVaultEffect.ShowMessage ->
+                    snackbarHostState.showSnackbar(effect.message)
+            }
+        }
+    }
+
+    SettingsVaultScreen(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onNavigateBack = onNavigateBack,
+        onIntent = viewModel::onIntent,
+    )
+}
+
+@Composable
+fun SettingsVaultScreen(
+    uiState: SettingsVaultUiState,
+    snackbarHostState: SnackbarHostState,
+    onNavigateBack: () -> Unit,
+    onIntent: (SettingsVaultIntent) -> Unit,
+) {
+    val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val credentials = uiState.credentials
 
     var tmdbDraft by rememberSaveable(credentials.tmdbApiKey) {
         mutableStateOf(credentials.tmdbApiKey.orEmpty())
+    }
+    var googleBooksDraft by rememberSaveable(credentials.googleBooksApiKey) {
+        mutableStateOf(credentials.googleBooksApiKey.orEmpty())
     }
     var metronUserDraft by rememberSaveable(credentials.metronUsername) {
         mutableStateOf(credentials.metronUsername.orEmpty())
@@ -89,70 +123,102 @@ fun ApiVaultBottomSheet(
     var aniListTokenDraft by rememberSaveable { mutableStateOf("") }
 
     var showTmdbSecret by rememberSaveable { mutableStateOf(false) }
+    var showGoogleBooksSecret by rememberSaveable { mutableStateOf(false) }
     var showAniListSecret by rememberSaveable { mutableStateOf(false) }
     var showMetronSecret by rememberSaveable { mutableStateOf(false) }
     var showPurgeConfirmDialog by rememberSaveable { mutableStateOf(false) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = TriackColors.ChampagneAmber,
-        unfocusedBorderColor = TriackColors.Hairline,
-        focusedLabelColor = TriackColors.SilverMist,
-        unfocusedLabelColor = TriackColors.SubtleGraphite,
-        focusedTextColor = TriackColors.ObsidianPearl,
-        unfocusedTextColor = TriackColors.ObsidianPearl,
-        cursorColor = TriackColors.ChampagneAmber,
+        focusedBorderColor = palette.textPrimary,
+        unfocusedBorderColor = palette.border,
+        focusedLabelColor = palette.textPrimary,
+        unfocusedLabelColor = palette.textSecondary,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        cursorColor = palette.accent,
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = TriackColors.ElevatedSurface,
-        contentColor = TriackColors.ObsidianPearl,
-        scrimColor = Color.Black.copy(alpha = 0.78f),
-    ) {
+    Scaffold(
+        containerColor = palette.canvas,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp, vertical = 28.dp)
+                        .fillMaxWidth()
+                        .clip(TriackShapes.CardShape)
+                        .background(palette.elevated)
+                        .hairlineBorder(shape = TriackShapes.CardShape, color = palette.border)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        style = TriackTypography.CardTitleCompact,
+                        color = palette.textPrimary,
+                    )
+                }
+            }
+        },
+    ) { _ ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .background(palette.canvas)
                 .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = TriackColors.ChampagneAmber,
-                    modifier = Modifier.size(18.dp),
-                )
+                val backInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .triackPressScale(backInteraction)
+                        .clip(CircleShape)
+                        .background(palette.card)
+                        .hairlineBorder(shape = CircleShape, color = palette.border)
+                        .clickable(
+                            interactionSource = backInteraction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "Back",
+                            onClick = onNavigateBack,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "API Key Vault",
-                        style = TriackTypography.SectionTitle,
+                        text = "Settings & Vault",
+                        style = TriackTypography.HeroTitle,
+                        color = palette.textPrimary,
                     )
                     Text(
-                        text = "Encrypted with Android Keystore (AES-256-GCM)",
+                        text = "Device-encrypted BYOK credentials (AES-256-GCM)",
                         style = TriackTypography.BodyCompact,
+                        color = palette.textSecondary,
                     )
                 }
             }
 
-            TonalPanel(
-                cornerRadius = TriackShapes.CardCorner,
-                containerColor = TriackColors.SurfaceLowest,
-                borderColor = TriackColors.Hairline,
-            ) {
+            TonalPanel(cornerRadius = TriackShapes.HeroCorner) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    VaultSectionHeader(title = "TMDB (Cinema & TV)", connected = credentials.hasTmdbKey)
+                    VaultRowHeader(title = "Movies & TV Key", connected = credentials.hasTmdbKey)
                     OutlinedTextField(
                         value = tmdbDraft,
                         onValueChange = { tmdbDraft = it },
@@ -160,70 +226,138 @@ fun ApiVaultBottomSheet(
                         singleLine = true,
                         visualTransformation = if (showTmdbSecret) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
-                            SecretToggleIconButton(
+                            SecretToggleIcon(
                                 visible = showTmdbSecret,
-                                contentDescription = if (showTmdbSecret) "Hide TMDB key" else "Show TMDB key",
+                                description = if (showTmdbSecret) "Hide TMDB key" else "Show TMDB key",
                                 onToggle = { showTmdbSecret = !showTmdbSecret },
                             )
                         },
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    VaultPrimaryActionButton(
-                        label = "Save TMDB Key",
+                    VaultPrimaryButton(
+                        label = "Save Movies & TV Key",
                         onClick = {
                             haptics.confirm()
-                            onSaveTmdbKey(tmdbDraft)
+                            onIntent(SettingsVaultIntent.SaveTmdbKey(tmdbDraft))
                         },
                     )
                 }
             }
 
-            TonalPanel(
-                cornerRadius = TriackShapes.CardCorner,
-                containerColor = TriackColors.SurfaceLowest,
-                borderColor = TriackColors.Hairline,
-            ) {
+            TonalPanel(cornerRadius = TriackShapes.HeroCorner) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    VaultSectionHeader(
-                        title = "AniList OAuth (Anime & Manga)",
-                        connected = credentials.hasAniListToken,
+                    VaultRowHeader(title = "Comics Credentials", connected = credentials.hasMetronCredentials)
+                    OutlinedTextField(
+                        value = metronUserDraft,
+                        onValueChange = { metronUserDraft = it },
+                        label = { Text("Metron Username") },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = metronPassDraft,
+                        onValueChange = { metronPassDraft = it },
+                        label = { Text("Metron Password") },
+                        singleLine = true,
+                        visualTransformation = if (showMetronSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            SecretToggleIcon(
+                                visible = showMetronSecret,
+                                description = if (showMetronSecret) "Hide password" else "Show password",
+                                onToggle = { showMetronSecret = !showMetronSecret },
+                            )
+                        },
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VaultSecondaryButton(
+                        label = "Save Comics Credentials",
+                        onClick = {
+                            haptics.confirm()
+                            onIntent(SettingsVaultIntent.SaveMetronCredentials(metronUserDraft, metronPassDraft))
+                        },
+                    )
+                }
+            }
+
+            TonalPanel(cornerRadius = TriackShapes.HeroCorner) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VaultRowHeader(title = "Enhanced Books Key (Optional)", connected = credentials.hasGoogleBooksKey)
                     Text(
-                        text = when (aniListAuthState) {
+                        text = "Books search and covers work out of the box with no key; add a Google Books key for expanded volume descriptions and metadata.",
+                        style = TriackTypography.BodyCompact,
+                        color = palette.textSecondary,
+                    )
+                    OutlinedTextField(
+                        value = googleBooksDraft,
+                        onValueChange = { googleBooksDraft = it },
+                        label = { Text("Google Books API Key") },
+                        singleLine = true,
+                        visualTransformation = if (showGoogleBooksSecret) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            SecretToggleIcon(
+                                visible = showGoogleBooksSecret,
+                                description = if (showGoogleBooksSecret) "Hide Google Books key" else "Show Google Books key",
+                                onToggle = { showGoogleBooksSecret = !showGoogleBooksSecret },
+                            )
+                        },
+                        colors = fieldColors,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    VaultSecondaryButton(
+                        label = "Save Books Key",
+                        onClick = {
+                            haptics.confirm()
+                            onIntent(SettingsVaultIntent.SaveGoogleBooksKey(googleBooksDraft))
+                        },
+                    )
+                }
+            }
+
+            TonalPanel(cornerRadius = TriackShapes.HeroCorner) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    VaultRowHeader(title = "Anime & Manga Account", connected = credentials.hasAniListToken)
+                    Text(
+                        text = when (val auth = uiState.aniListAuthState) {
                             is AniListAuthState.Connected ->
-                                "Authenticated${aniListAuthState.viewer?.username?.let { " as $it" } ?: ""}"
-                            is AniListAuthState.Validating -> "Verifying AniList token…"
-                            is AniListAuthState.Error -> aniListAuthState.message
-                            is AniListAuthState.Disconnected -> "Callback URI: triack://auth/anilist (Public search works without token)"
+                                "Linked${auth.viewer?.username?.let { " as $it" } ?: ""}"
+                            is AniListAuthState.Validating -> "Verifying session token…"
+                            is AniListAuthState.Error -> auth.message
+                            is AniListAuthState.Disconnected -> "Callback URI: triack://auth/anilist"
                         },
                         style = TriackTypography.BodyCompact,
-                        color = if (aniListAuthState is AniListAuthState.Error) {
+                        color = if (uiState.aniListAuthState is AniListAuthState.Error) {
                             TriackColors.CrimsonRuby
                         } else {
-                            TriackColors.MutedTitanium
+                            palette.textSecondary
                         },
                     )
                     OutlinedTextField(
                         value = aniListClientIdDraft,
                         onValueChange = { aniListClientIdDraft = it },
-                        label = { Text("AniList OAuth Client ID") },
+                        label = { Text("OAuth Client ID") },
                         singleLine = true,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(modifier = Modifier.weight(1f)) {
-                            VaultPrimaryActionButton(
+                            VaultPrimaryButton(
                                 label = "OAuth Browser",
                                 onClick = {
                                     haptics.confirm()
-                                    onLaunchAniListOAuth(aniListClientIdDraft)
+                                    onIntent(SettingsVaultIntent.LaunchAniListOAuth(aniListClientIdDraft))
                                 },
                             )
                         }
@@ -245,7 +379,7 @@ fun ApiVaultBottomSheet(
                                         role = Role.Button,
                                     ) {
                                         haptics.tick()
-                                        onDisconnectAniList()
+                                        onIntent(SettingsVaultIntent.DisconnectAniList)
                                     }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
@@ -259,7 +393,7 @@ fun ApiVaultBottomSheet(
                         }
                     }
 
-                    TriackHairlineDivider(color = TriackColors.HairlineSubtle)
+                    TriackHairlineDivider()
 
                     OutlinedTextField(
                         value = aniListTokenDraft,
@@ -268,66 +402,20 @@ fun ApiVaultBottomSheet(
                         singleLine = true,
                         visualTransformation = if (showAniListSecret) VisualTransformation.None else PasswordVisualTransformation(),
                         trailingIcon = {
-                            SecretToggleIconButton(
+                            SecretToggleIcon(
                                 visible = showAniListSecret,
-                                contentDescription = if (showAniListSecret) "Hide AniList token" else "Show AniList token",
+                                description = if (showAniListSecret) "Hide token" else "Show token",
                                 onToggle = { showAniListSecret = !showAniListSecret },
                             )
                         },
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    VaultSecondaryActionButton(
+                    VaultSecondaryButton(
                         label = "Validate & Store Token",
                         onClick = {
                             haptics.confirm()
-                            onValidateManualToken(aniListTokenDraft)
-                        },
-                    )
-                }
-            }
-
-            TonalPanel(
-                cornerRadius = TriackShapes.CardCorner,
-                containerColor = TriackColors.SurfaceLowest,
-                borderColor = TriackColors.Hairline,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    VaultSectionHeader(title = "Metron (Western Comics)", connected = credentials.hasMetronCredentials)
-                    OutlinedTextField(
-                        value = metronUserDraft,
-                        onValueChange = { metronUserDraft = it },
-                        label = { Text("Metron Username") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = metronPassDraft,
-                        onValueChange = { metronPassDraft = it },
-                        label = { Text("Metron Password") },
-                        singleLine = true,
-                        visualTransformation = if (showMetronSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            SecretToggleIconButton(
-                                visible = showMetronSecret,
-                                contentDescription = if (showMetronSecret) "Hide Metron password" else "Show Metron password",
-                                onToggle = { showMetronSecret = !showMetronSecret },
-                            )
-                        },
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    VaultSecondaryActionButton(
-                        label = "Save Metron Credentials",
-                        onClick = {
-                            haptics.confirm()
-                            onSaveMetronCredentials(metronUserDraft, metronPassDraft)
+                            onIntent(SettingsVaultIntent.ValidateManualAniListToken(aniListTokenDraft))
                         },
                     )
                 }
@@ -356,23 +444,34 @@ fun ApiVaultBottomSheet(
                     .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "Purge All Stored Vault Keys",
-                    style = TriackTypography.ChipLabel,
-                    color = TriackColors.CrimsonRuby,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = TriackColors.CrimsonRuby,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "Purge All Stored Vault Keys",
+                        style = TriackTypography.ChipLabel,
+                        color = TriackColors.CrimsonRuby,
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(36.dp))
         }
     }
 
     if (showPurgeConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showPurgeConfirmDialog = false },
-            containerColor = TriackColors.InteractiveCard,
-            titleContentColor = TriackColors.ObsidianPearl,
-            textContentColor = TriackColors.MutedTitanium,
+            containerColor = palette.elevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
             title = {
                 Text(
                     text = "Erase All Vault Keys?",
@@ -381,7 +480,7 @@ fun ApiVaultBottomSheet(
             },
             text = {
                 Text(
-                    text = "This removes your TMDB API key, AniList session token, and Metron credentials from device storage.",
+                    text = "This removes all saved API keys and tokens from encrypted device storage.",
                     style = TriackTypography.Body,
                 )
             },
@@ -390,7 +489,7 @@ fun ApiVaultBottomSheet(
                     onClick = {
                         showPurgeConfirmDialog = false
                         haptics.reject()
-                        onClearVault()
+                        onIntent(SettingsVaultIntent.ClearVaultKeys)
                     },
                 ) {
                     Text(
@@ -405,7 +504,7 @@ fun ApiVaultBottomSheet(
                     Text(
                         text = "Cancel",
                         style = TriackTypography.ButtonLabel,
-                        color = TriackColors.ObsidianPearl,
+                        color = palette.textPrimary,
                     )
                 }
             },
@@ -414,25 +513,27 @@ fun ApiVaultBottomSheet(
 }
 
 @Composable
-private fun SecretToggleIconButton(
+private fun SecretToggleIcon(
     visible: Boolean,
-    contentDescription: String,
+    description: String,
     onToggle: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     IconButton(onClick = onToggle) {
         Icon(
             imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-            contentDescription = contentDescription,
-            tint = TriackColors.MutedTitanium,
+            contentDescription = description,
+            tint = palette.textSecondary,
         )
     }
 }
 
 @Composable
-private fun VaultSectionHeader(
+private fun VaultRowHeader(
     title: String,
     connected: Boolean,
 ) {
+    val palette = TriackThemeTokens.palette
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -441,6 +542,7 @@ private fun VaultSectionHeader(
         Text(
             text = title,
             style = TriackTypography.CardTitleCompact,
+            color = palette.textPrimary,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -450,22 +552,23 @@ private fun VaultSectionHeader(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (connected) TriackColors.JadeMint else TriackColors.SubtleGraphite),
+                    .background(if (connected) TriackColors.JadeMint else palette.textTertiary),
             )
             Text(
-                text = if (connected) "Stored" else "Optional",
+                text = if (connected) "Connected" else "Not Set",
                 style = TriackTypography.NumericMeta,
-                color = if (connected) TriackColors.JadeMint else TriackColors.MutedTitanium,
+                color = if (connected) TriackColors.JadeMint else palette.textSecondary,
             )
         }
     }
 }
 
 @Composable
-private fun VaultPrimaryActionButton(
+private fun VaultPrimaryButton(
     label: String,
     onClick: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -473,7 +576,7 @@ private fun VaultPrimaryActionButton(
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
             .clip(TriackShapes.PillShape)
-            .background(TriackColors.ActionIvory)
+            .background(palette.activePillBg)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -485,16 +588,17 @@ private fun VaultPrimaryActionButton(
         Text(
             text = label,
             style = TriackTypography.ButtonLabel,
-            color = TriackColors.VoidCanvas,
+            color = palette.activePillContent,
         )
     }
 }
 
 @Composable
-private fun VaultSecondaryActionButton(
+private fun VaultSecondaryButton(
     label: String,
     onClick: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
@@ -502,8 +606,8 @@ private fun VaultSecondaryActionButton(
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
             .clip(TriackShapes.PillShape)
-            .background(TriackColors.InteractiveCard)
-            .hairlineBorder(shape = TriackShapes.PillShape, color = TriackColors.Hairline)
+            .background(palette.elevated)
+            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -515,7 +619,7 @@ private fun VaultSecondaryActionButton(
         Text(
             text = label,
             style = TriackTypography.ChipLabel,
-            color = TriackColors.ObsidianPearl,
+            color = palette.textPrimary,
         )
     }
 }

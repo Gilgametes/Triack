@@ -40,6 +40,8 @@ data class MediaEntity(
     val releaseYear: Int? = null,
     @ColumnInfo(name = "total_units")
     val totalUnits: Int? = null,
+    @ColumnInfo(name = "total_pages")
+    val totalPages: Int? = null,
     @ColumnInfo(name = "total_seasons")
     val totalSeasons: Int? = null,
     @ColumnInfo(name = "unit_runtime_minutes")

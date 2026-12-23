@@ -14,6 +14,30 @@ interface TmdbApiService {
         @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1,
     ): TmdbMultiSearchResponseDto
+
+    @GET("3/trending/movie/week")
+    suspend fun getTrendingMovies(
+        @Query("language") language: String = "en-US",
+        @Query("page") page: Int = 1,
+    ): TmdbMultiSearchResponseDto
+
+    @GET("3/movie/popular")
+    suspend fun getPopularMovies(
+        @Query("language") language: String = "en-US",
+        @Query("page") page: Int = 1,
+    ): TmdbMultiSearchResponseDto
+
+    @GET("3/trending/tv/week")
+    suspend fun getTrendingTv(
+        @Query("language") language: String = "en-US",
+        @Query("page") page: Int = 1,
+    ): TmdbMultiSearchResponseDto
+
+    @GET("3/tv/popular")
+    suspend fun getPopularTv(
+        @Query("language") language: String = "en-US",
+        @Query("page") page: Int = 1,
+    ): TmdbMultiSearchResponseDto
 }
 
 @Serializable
@@ -37,4 +61,6 @@ data class TmdbSearchResultDto(
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("genre_ids") val genreIds: List<Int> = emptyList(),
     @SerialName("vote_average") val voteAverage: Double? = null,
+    @SerialName("popularity") val popularity: Double? = null,
+    @SerialName("vote_count") val voteCount: Int? = null,
 )

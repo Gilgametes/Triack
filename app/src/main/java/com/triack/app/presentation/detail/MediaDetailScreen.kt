@@ -484,8 +484,10 @@ fun MediaDetailScreen(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = media.totalUnits?.let { "of $it ${media.mediaType.unitPlural.lowercase()}" }
-                                                    ?: media.mediaType.unitPlural.lowercase(),
+                                                text = bundle.effectiveTotalUnits?.let {
+                                                    val unitWord = if (it == 1) bundle.activeUnitSingular else bundle.activeUnitPlural
+                                                    "of $it ${unitWord.lowercase()}"
+                                                } ?: bundle.activeUnitPlural.lowercase(),
                                                 style = TriackTypography.NumericMeta,
                                                 modifier = Modifier.padding(bottom = 4.dp),
                                             )
@@ -511,7 +513,7 @@ fun MediaDetailScreen(
                                     )
 
                                     SwipeToMarkPill(
-                                        nextUnitLabel = "${media.mediaType.unitSingular} ${bundle.nextUnitNumber}",
+                                        nextUnitLabel = "${bundle.activeUnitSingular} ${bundle.nextUnitNumber}",
                                         accentColor = TriackColors.ChampagneAmber,
                                         isCompleted = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit,
                                         onSwipeConfirmed = { onIntent(MediaDetailIntent.SwipeMarkNext) },

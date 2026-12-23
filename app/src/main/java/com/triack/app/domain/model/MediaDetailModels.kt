@@ -17,6 +17,7 @@ data class MediaItem(
     val backdropUrl: String? = null,
     val releaseYear: Int? = null,
     val totalUnits: Int? = null,
+    val totalPages: Int? = null,
     val totalSeasons: Int? = null,
     val unitRuntimeMinutes: Int = 24,
     val genres: ImmutableList<String> = persistentListOf(),
@@ -31,6 +32,7 @@ data class TrackingStatus(
     val state: TrackingState = TrackingState.PLANNING,
     val currentUnit: Int = 0,
     val currentSeason: Int = 1,
+    val bookUnitMode: BookTrackingUnit = BookTrackingUnit.PAGES,
     val rewatchCount: Int = 0,
     val userRating: Float? = null,
     val isPinned: Boolean = false,
@@ -58,9 +60,22 @@ data class MediaDetailBundle(
     val loggedUnits: ImmutableList<Int> = persistentListOf(),
     val recentLogs: ImmutableList<TrackingLogItem> = persistentListOf(),
 ) {
+    val activeUnitSingular: String
+        get() = if (media.mediaType == MediaType.BOOK) status.bookUnitMode.singular else media.mediaType.unitSingular
+
+    val activeUnitPlural: String
+        get() = if (media.mediaType == MediaType.BOOK) status.bookUnitMode.plural else media.mediaType.unitPlural
+
+    val effectiveTotalUnits: Int?
+        get() = if (media.mediaType == MediaType.BOOK && status.bookUnitMode == BookTrackingUnit.PAGES) {
+            media.totalPages ?: media.totalUnits
+        } else {
+            media.totalUnits
+        }
+
     val progressFraction: Float
         get() {
-            val total = media.totalUnits ?: return if (status.currentUnit > 0) 0.5f else 0f
+            val total = effectiveTotalUnits ?: return if (status.currentUnit > 0) 0.5f else 0f
             if (total <= 0) return 0f
             return (status.currentUnit.toFloat() / total.toFloat()).coerceIn(0f, 1f)
         }
@@ -68,12 +83,12 @@ data class MediaDetailBundle(
     val nextUnitNumber: Int
         get() {
             val candidate = status.currentUnit + 1
-            val max = media.totalUnits
+            val max = effectiveTotalUnits
             return if (max != null) candidate.coerceAtMost(max) else candidate
         }
 
     val isAtFinalUnit: Boolean
-        get() = media.totalUnits != null && status.currentUnit >= media.totalUnits
+        get() = effectiveTotalUnits != null && status.currentUnit >= effectiveTotalUnits!!
 }
 
 @Immutable

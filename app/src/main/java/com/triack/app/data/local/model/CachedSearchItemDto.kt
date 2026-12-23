@@ -17,11 +17,13 @@ data class CachedSearchItemDto(
     val backdropUrl: String? = null,
     val releaseYear: Int? = null,
     val totalUnits: Int? = null,
+    val totalPages: Int? = null,
     val totalSeasons: Int? = null,
     val unitRuntimeMinutes: Int = 24,
     val genres: List<String> = emptyList(),
     val averageRating: Double? = null,
     val creatorOrStudio: String? = null,
+    val popularityScore: Double? = null,
 ) {
     fun resolveSource(): MediaSource = MediaSource.fromNameOrDefault(sourceName)
     fun resolveMediaType(): MediaType = MediaType.fromNameOrDefault(mediaTypeName)

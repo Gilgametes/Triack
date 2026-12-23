@@ -105,7 +105,16 @@ class RoomMediaTrackingRepository @Inject constructor(
                 )
             val previousStatus = currentEntity.toDomain()
 
-            val clampedUnit = media.totalUnits?.let { maxUnits ->
+            val effectiveMaxUnits = if (
+                media.mediaType == MediaType.BOOK &&
+                currentEntity.bookUnitMode == com.triack.app.domain.model.BookTrackingUnit.PAGES
+            ) {
+                media.totalPages ?: media.totalUnits
+            } else {
+                media.totalUnits
+            }
+
+            val clampedUnit = effectiveMaxUnits?.let { maxUnits ->
                 targetUnit.coerceIn(0, maxUnits)
             } ?: targetUnit.coerceAtLeast(0)
 
@@ -129,11 +138,11 @@ class RoomMediaTrackingRepository @Inject constructor(
                 persistentListOf()
             }
 
-            val didComplete = media.totalUnits != null && clampedUnit >= media.totalUnits
+            val didComplete = effectiveMaxUnits != null && clampedUnit >= effectiveMaxUnits
             val nextState = when {
                 didComplete -> TrackingState.COMPLETED
                 clampedUnit > 0 && currentEntity.state == TrackingState.PLANNING -> TrackingState.IN_PROGRESS
-                clampedUnit < (media.totalUnits ?: Int.MAX_VALUE) &&
+                clampedUnit < (effectiveMaxUnits ?: Int.MAX_VALUE) &&
                     currentEntity.state == TrackingState.COMPLETED -> TrackingState.IN_PROGRESS
                 else -> currentEntity.state
             }
@@ -190,8 +199,17 @@ class RoomMediaTrackingRepository @Inject constructor(
                 )
             val previousStatus = currentEntity.toDomain()
 
+            val effectiveMaxUnits = if (
+                media.mediaType == MediaType.BOOK &&
+                currentEntity.bookUnitMode == com.triack.app.domain.model.BookTrackingUnit.PAGES
+            ) {
+                media.totalPages ?: media.totalUnits
+            } else {
+                media.totalUnits
+            }
+
             val low = minOf(fromUnitInclusive, toUnitInclusive).coerceAtLeast(1)
-            val upperLimit = media.totalUnits ?: maxOf(fromUnitInclusive, toUnitInclusive)
+            val upperLimit = effectiveMaxUnits ?: maxOf(fromUnitInclusive, toUnitInclusive)
             val high = maxOf(fromUnitInclusive, toUnitInclusive).coerceAtMost(upperLimit)
 
             val rangeLogs = if (high >= low) {
@@ -216,8 +234,8 @@ class RoomMediaTrackingRepository @Inject constructor(
             }
 
             val newCurrent = maxOf(currentEntity.currentUnit, high)
-                .let { media.totalUnits?.let { total -> it.coerceAtMost(total) } ?: it }
-            val didComplete = media.totalUnits != null && newCurrent >= media.totalUnits
+                .let { effectiveMaxUnits?.let { total -> it.coerceAtMost(total) } ?: it }
+            val didComplete = effectiveMaxUnits != null && newCurrent >= effectiveMaxUnits
             val nextState = when {
                 didComplete -> TrackingState.COMPLETED
                 newCurrent > 0 && currentEntity.state == TrackingState.PLANNING -> TrackingState.IN_PROGRESS
@@ -424,6 +442,24 @@ class RoomMediaTrackingRepository @Inject constructor(
                         creatorOrStudio = "Brian K. Vaughan & Fiona Staples",
                         createdAtEpochMillis = nowEpochMillis - 3 * dayMs,
                     ),
+                    MediaEntity(
+                        id = "openlibrary_book_OL24382373W",
+                        externalId = "OL24382373W",
+                        source = MediaSource.OPEN_LIBRARY,
+                        mediaType = MediaType.BOOK,
+                        title = "Project Hail Mary",
+                        originalTitle = "Project Hail Mary",
+                        synopsis = "A lone astronaut awakens from a coma millions of miles from Earth and must piece together scientific clues to save humanity from extinction.",
+                        releaseYear = 2021,
+                        totalUnits = 496,
+                        totalPages = 496,
+                        totalSeasons = 1,
+                        unitRuntimeMinutes = 2,
+                        genres = listOf("Sci-Fi", "Thriller"),
+                        averageRating = 9.1,
+                        creatorOrStudio = "Andy Weir",
+                        createdAtEpochMillis = nowEpochMillis - 2 * dayMs,
+                    ),
                 )
                 trackingDao.upsertMediaList(items)
 
@@ -467,6 +503,17 @@ class RoomMediaTrackingRepository @Inject constructor(
                         isPinned = false,
                         startedAtEpochMillis = nowEpochMillis - 4 * dayMs,
                         lastInteractedAtEpochMillis = nowEpochMillis - 3 * dayMs,
+                    ),
+                    TrackingStatusEntity(
+                        mediaId = "openlibrary_book_OL24382373W",
+                        state = TrackingState.IN_PROGRESS,
+                        currentUnit = 184,
+                        currentSeason = 1,
+                        bookUnitMode = com.triack.app.domain.model.BookTrackingUnit.PAGES,
+                        userRating = 9.4f,
+                        isPinned = false,
+                        startedAtEpochMillis = nowEpochMillis - 2 * dayMs,
+                        lastInteractedAtEpochMillis = nowEpochMillis - dayMs,
                     ),
                     TrackingStatusEntity(
                         mediaId = "tmdb_movie_693134",

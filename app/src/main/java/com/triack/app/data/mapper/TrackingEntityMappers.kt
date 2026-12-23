@@ -6,10 +6,10 @@ import com.triack.app.data.local.entity.TrackingLogEntity
 import com.triack.app.data.local.entity.TrackingStatusEntity
 import com.triack.app.domain.model.MediaDetailBundle
 import com.triack.app.domain.model.MediaItem
+import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.TrackingLogItem
 import com.triack.app.domain.model.TrackingState
 import com.triack.app.domain.model.TrackingStatus
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 fun MediaEntity.toDomain(): MediaItem =
@@ -25,11 +25,12 @@ fun MediaEntity.toDomain(): MediaItem =
         backdropUrl = backdropUrl,
         releaseYear = releaseYear,
         totalUnits = totalUnits,
+        totalPages = totalPages,
         totalSeasons = totalSeasons,
         unitRuntimeMinutes = unitRuntimeMinutes,
         genres = genres.toImmutableList(),
         averageRating = averageRating,
-        creatorOrStudio = creatorOrStudio,
+        creatorOrStudio = MediaNormalizer.sanitizeCreator(creatorOrStudio),
         createdAtEpochMillis = createdAtEpochMillis,
     )
 
@@ -46,11 +47,12 @@ fun MediaItem.toEntity(): MediaEntity =
         backdropUrl = backdropUrl,
         releaseYear = releaseYear,
         totalUnits = totalUnits,
+        totalPages = totalPages,
         totalSeasons = totalSeasons,
         unitRuntimeMinutes = unitRuntimeMinutes,
         genres = genres,
         averageRating = averageRating,
-        creatorOrStudio = creatorOrStudio,
+        creatorOrStudio = MediaNormalizer.sanitizeCreator(creatorOrStudio),
         createdAtEpochMillis = createdAtEpochMillis,
     )
 
@@ -60,6 +62,7 @@ fun TrackingStatusEntity.toDomain(): TrackingStatus =
         state = state,
         currentUnit = currentUnit,
         currentSeason = currentSeason,
+        bookUnitMode = bookUnitMode,
         rewatchCount = rewatchCount,
         userRating = userRating,
         isPinned = isPinned,
@@ -75,6 +78,7 @@ fun TrackingStatus.toEntity(): TrackingStatusEntity =
         state = state,
         currentUnit = currentUnit,
         currentSeason = currentSeason,
+        bookUnitMode = bookUnitMode,
         rewatchCount = rewatchCount,
         userRating = userRating,
         isPinned = isPinned,

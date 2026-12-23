@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -27,14 +28,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.triackPressScale
 
 fun Modifier.hairlineBorder(
     shape: Shape = TriackShapes.CardShape,
-    borderWidth: Dp = 0.75.dp,
-    color: Color = TriackColors.Hairline,
+    borderWidth: Dp = 1.dp,
+    color: Color = Color.White.copy(alpha = 0.08f),
 ): Modifier = this.drawWithCache {
     val strokeWidthPx = borderWidth.toPx()
     val stroke = Stroke(width = strokeWidthPx)
@@ -49,25 +50,35 @@ fun Modifier.hairlineBorder(
     }
 }
 
+@Composable
+fun Modifier.themedHairlineBorder(
+    shape: Shape = TriackShapes.CardShape,
+    borderWidth: Dp = 1.dp,
+    color: Color = TriackThemeTokens.palette.border,
+): Modifier = hairlineBorder(
+    shape = shape,
+    borderWidth = borderWidth,
+    color = color,
+)
+
 fun Modifier.glassSurface(
     cornerRadius: Dp = TriackShapes.CardCorner,
-    containerColor: Color = TriackColors.FloatingPillBackdrop,
-    accentBorder: Color? = null,
+    containerColor: Color = Color(0xEB141414),
+    borderColor: Color = Color.White.copy(alpha = 0.12f),
 ): Modifier {
     val shape = RoundedCornerShape(cornerRadius)
-    val borderColor = accentBorder?.copy(alpha = 0.40f) ?: TriackColors.Hairline
     return this
         .clip(shape)
         .background(containerColor)
-        .hairlineBorder(shape = shape, borderWidth = 0.75.dp, color = borderColor)
+        .hairlineBorder(shape = shape, borderWidth = 1.dp, color = borderColor)
 }
 
 @Composable
 fun TonalPanel(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = TriackShapes.CardCorner,
-    containerColor: Color = TriackColors.ElevatedSurface,
-    borderColor: Color? = TriackColors.Hairline,
+    containerColor: Color = TriackThemeTokens.palette.card,
+    borderColor: Color? = TriackThemeTokens.palette.border,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -91,7 +102,7 @@ fun TonalPanel(
             .background(containerColor)
             .let { mod ->
                 if (borderColor != null) {
-                    mod.hairlineBorder(shape = shape, borderWidth = 0.75.dp, color = borderColor)
+                    mod.hairlineBorder(shape = shape, borderWidth = 1.dp, color = borderColor)
                 } else {
                     mod
                 }
@@ -102,9 +113,28 @@ fun TonalPanel(
 }
 
 @Composable
+fun FrostedGlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = TriackShapes.HeroCorner,
+    containerColor: Color = TriackThemeTokens.palette.frostedCard,
+    borderColor: Color = TriackThemeTokens.palette.frostedBorder,
+    onClick: (() -> Unit)? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    TonalPanel(
+        modifier = modifier,
+        cornerRadius = cornerRadius,
+        containerColor = containerColor,
+        borderColor = borderColor,
+        onClick = onClick,
+        content = content,
+    )
+}
+
+@Composable
 fun TriackHairlineDivider(
     modifier: Modifier = Modifier,
-    color: Color = TriackColors.HairlineSubtle,
+    color: Color = TriackThemeTokens.palette.borderSubtle,
 ) {
     Box(
         modifier = modifier
@@ -118,17 +148,39 @@ fun TriackHairlineDivider(
 fun GlassSurface(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = TriackShapes.CardCorner,
-    containerColor: Color = TriackColors.GlassBackdrop,
+    containerColor: Color = TriackThemeTokens.palette.frostedCard,
     accentBorder: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val border = accentBorder?.copy(alpha = 0.35f) ?: TriackThemeTokens.palette.frostedBorder
     Box(
         modifier = modifier.glassSurface(
             cornerRadius = cornerRadius,
             containerColor = containerColor,
-            accentBorder = accentBorder,
+            borderColor = border,
         ),
         content = content,
+    )
+}
+
+@Composable
+fun BottomNavFadeOverlay(
+    modifier: Modifier = Modifier,
+    height: Dp = 128.dp,
+) {
+    val canvas = TriackThemeTokens.palette.canvas
+    val brush = remember(canvas) {
+        Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.55f to canvas.copy(alpha = 0.80f),
+            1f to canvas,
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(brush),
     )
 }
 
@@ -137,19 +189,20 @@ fun FloatingGlassNavigationPill(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(TriackColors.FloatingPillBackdrop)
+            .background(palette.floatingPillBackdrop)
             .hairlineBorder(
                 shape = CircleShape,
-                borderWidth = 0.75.dp,
-                color = Color.White.copy(alpha = 0.09f),
+                borderWidth = 1.dp,
+                color = palette.border,
             ),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )

@@ -7,6 +7,8 @@ import com.apollographql.apollo.network.okHttpClient
 import com.triack.app.data.local.TriackSearchCacheDatabase
 import com.triack.app.data.local.dao.SearchCacheDao
 import com.triack.app.data.remote.ApiHosts
+import com.triack.app.data.remote.books.GoogleBooksApiService
+import com.triack.app.data.remote.books.OpenLibraryApiService
 import com.triack.app.data.remote.interceptor.NetworkCacheControlInterceptor
 import com.triack.app.data.remote.interceptor.OfflineCacheInterceptor
 import com.triack.app.data.remote.metron.MetronApiService
@@ -83,6 +85,32 @@ object SearchNetworkModule {
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(MetronApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideOpenLibraryApiService(
+        @CachedSearchOkHttpClient okHttpClient: OkHttpClient,
+        json: Json,
+    ): OpenLibraryApiService =
+        Retrofit.Builder()
+            .baseUrl("https://${ApiHosts.OPEN_LIBRARY_API}/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(OpenLibraryApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideGoogleBooksApiService(
+        @CachedSearchOkHttpClient okHttpClient: OkHttpClient,
+        json: Json,
+    ): GoogleBooksApiService =
+        Retrofit.Builder()
+            .baseUrl("https://${ApiHosts.GOOGLE_BOOKS_API}/")
+            .client(okHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(GoogleBooksApiService::class.java)
 
     @Provides
     @Singleton

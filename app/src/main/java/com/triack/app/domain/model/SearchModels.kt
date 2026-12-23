@@ -17,11 +17,13 @@ data class UnifiedSearchResult(
     val backdropUrl: String? = null,
     val releaseYear: Int? = null,
     val totalUnits: Int? = null,
+    val totalPages: Int? = null,
     val totalSeasons: Int? = null,
     val unitRuntimeMinutes: Int = 24,
     val genres: ImmutableList<String> = persistentListOf(),
     val averageRating: Double? = null,
     val creatorOrStudio: String? = null,
+    val popularityScore: Double? = null,
     val fromCache: Boolean = false,
 ) {
     fun toMediaItem(nowEpochMillis: Long = System.currentTimeMillis()): MediaItem =
@@ -36,12 +38,13 @@ data class UnifiedSearchResult(
             posterUrl = posterUrl,
             backdropUrl = backdropUrl,
             releaseYear = releaseYear,
-            totalUnits = totalUnits,
+            totalUnits = totalUnits ?: totalPages,
+            totalPages = totalPages,
             totalSeasons = totalSeasons,
             unitRuntimeMinutes = unitRuntimeMinutes,
             genres = genres,
             averageRating = averageRating,
-            creatorOrStudio = creatorOrStudio,
+            creatorOrStudio = MediaNormalizer.sanitizeCreator(creatorOrStudio),
             createdAtEpochMillis = nowEpochMillis,
         )
 }
@@ -67,6 +70,7 @@ data class SourceSearchSection(
 data class UnifiedSearchBundle(
     val query: String,
     val sections: ImmutableList<SourceSearchSection> = persistentListOf(),
+    val unifiedResults: ImmutableList<UnifiedSearchResult> = persistentListOf(),
 )
 
 @Immutable

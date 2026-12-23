@@ -13,7 +13,7 @@ import com.triack.app.data.local.entity.TrackingStatusEntity
         TrackingStatusEntity::class,
         TrackingLogEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(TriackTypeConverters::class)

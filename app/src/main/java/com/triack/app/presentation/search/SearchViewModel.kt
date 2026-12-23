@@ -1,18 +1,15 @@
 package com.triack.app.presentation.search
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.triack.app.core.coroutines.runSuspendCatching
-import com.triack.app.data.auth.AniListOAuthManager
-import com.triack.app.domain.model.AniListAuthState
-import com.triack.app.domain.model.MediaSource
-import com.triack.app.domain.model.SourceSearchSection
+import com.triack.app.domain.model.MediaNormalizer
+import com.triack.app.domain.model.UnifiedSearchBundle
 import com.triack.app.domain.model.UnifiedSearchResult
 import com.triack.app.domain.repository.MediaTrackingRepository
 import com.triack.app.domain.repository.UnifiedSearchRepository
+import com.triack.app.domain.security.ApiCredentialsSnapshot
 import com.triack.app.domain.security.SecureKeyStore
-import com.triack.app.domain.security.VaultKey
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.collections.immutable.ImmutableList
@@ -43,8 +40,7 @@ import kotlinx.coroutines.launch
 class SearchViewModel @Inject constructor(
     private val searchRepository: UnifiedSearchRepository,
     private val mediaTrackingRepository: MediaTrackingRepository,
-    private val secureKeyStore: SecureKeyStore,
-    private val aniListOAuthManager: AniListOAuthManager,
+    secureKeyStore: SecureKeyStore,
 ) : ViewModel() {
 
     private data class SearchTrigger(
@@ -64,17 +60,14 @@ class SearchViewModel @Inject constructor(
     init {
         secureKeyStore.credentialsFlow
             .onEach { creds ->
-                _uiState.update { state ->
-                    val resolvedAuth = when {
-                        state.aniListAuthState is AniListAuthState.Validating -> state.aniListAuthState
-                        state.aniListAuthState is AniListAuthState.Connected && creds.hasAniListToken ->
-                            state.aniListAuthState
-                        creds.hasAniListToken -> AniListAuthState.Connected(viewer = null)
-                        else -> AniListAuthState.Disconnected
-                    }
-                    state.copy(
+                _uiState.update { current ->
+                    current.copy(
                         credentials = creds,
-                        aniListAuthState = resolvedAuth,
+                        missingCategoryPrompt = resolveMissingCredentialPrompt(
+                            category = current.selectedCategory,
+                            credentials = creds,
+                            filteredResults = current.visibleResults,
+                        ),
                     )
                 }
             }
@@ -87,22 +80,6 @@ class SearchViewModel @Inject constructor(
             }
             .launchIn(viewModelScope)
 
-        aniListOAuthManager.observeAuthCallbacks()
-            .onEach { authState ->
-                _uiState.update { it.copy(aniListAuthState = authState) }
-                when (authState) {
-                    is AniListAuthState.Connected -> {
-                        val user = authState.viewer?.username ?: "AniList account"
-                        _effects.emit(SearchEffect.ShowMessage("Connected $user"))
-                    }
-                    is AniListAuthState.Error -> {
-                        _effects.emit(SearchEffect.ShowMessage(authState.message, isError = true))
-                    }
-                    else -> Unit
-                }
-            }
-            .launchIn(viewModelScope)
-
         queryTriggerChannel
             .receiveAsFlow()
             .debounce { trigger -> if (trigger.immediate) 0L else 360L }
@@ -112,11 +89,16 @@ class SearchViewModel @Inject constructor(
             }
             .flatMapLatest { trigger ->
                 if (trigger.query.length < 2) {
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { current ->
+                        current.copy(
                             isSearching = false,
-                            sections = persistentListOf(),
-                            visibleSections = persistentListOf(),
+                            allResults = persistentListOf(),
+                            visibleResults = persistentListOf(),
+                            missingCategoryPrompt = resolveMissingCredentialPrompt(
+                                category = current.selectedCategory,
+                                credentials = current.credentials,
+                                filteredResults = emptyList(),
+                            ),
                         )
                     }
                     flowOf(null)
@@ -127,33 +109,23 @@ class SearchViewModel @Inject constructor(
             }
             .onEach { bundle ->
                 if (bundle != null) {
+                    val unified = extractUnifiedResults(bundle)
                     _uiState.update { current ->
+                        val filtered = filterByCategory(unified, current.selectedCategory)
                         current.copy(
                             isSearching = false,
-                            sections = bundle.sections,
-                            visibleSections = filterVisibleSections(
-                                sections = bundle.sections,
-                                filter = current.selectedSourceFilter,
+                            allResults = unified,
+                            visibleResults = filtered,
+                            missingCategoryPrompt = resolveMissingCredentialPrompt(
+                                category = current.selectedCategory,
+                                credentials = current.credentials,
+                                filteredResults = filtered,
                             ),
                         )
                     }
                 }
             }
             .launchIn(viewModelScope)
-    }
-
-    fun launchCustomTabsAuth(context: Context, clientId: String) {
-        aniListOAuthManager.launchCustomTabsAuth(context, clientId)
-            .onFailure { err ->
-                viewModelScope.launch {
-                    _effects.emit(
-                        SearchEffect.ShowMessage(
-                            err.message ?: "Unable to launch Custom Tabs",
-                            isError = true,
-                        ),
-                    )
-                }
-            }
     }
 
     fun onIntent(intent: SearchIntent) {
@@ -173,36 +145,48 @@ class SearchViewModel @Inject constructor(
             }
 
             is SearchIntent.ClearQuery -> {
-                _uiState.update {
-                    it.copy(
+                _uiState.update { current ->
+                    current.copy(
                         query = "",
                         isSearching = false,
-                        sections = persistentListOf(),
-                        visibleSections = persistentListOf(),
+                        allResults = persistentListOf(),
+                        visibleResults = persistentListOf(),
+                        missingCategoryPrompt = resolveMissingCredentialPrompt(
+                            category = current.selectedCategory,
+                            credentials = current.credentials,
+                            filteredResults = emptyList(),
+                        ),
                     )
                 }
                 queryTriggerChannel.trySend(SearchTrigger(query = "", immediate = true))
             }
 
-            is SearchIntent.SelectSourceFilter -> {
+            is SearchIntent.SelectCategory -> {
                 _uiState.update { current ->
-                    val next = if (current.selectedSourceFilter == intent.source) null else intent.source
+                    val next = if (current.selectedCategory == intent.category && intent.category != SearchMediaCategory.ALL) {
+                        SearchMediaCategory.ALL
+                    } else {
+                        intent.category
+                    }
+                    val filtered = filterByCategory(current.allResults, next)
                     current.copy(
-                        selectedSourceFilter = next,
-                        visibleSections = filterVisibleSections(current.sections, next),
+                        selectedCategory = next,
+                        visibleResults = filtered,
+                        missingCategoryPrompt = resolveMissingCredentialPrompt(
+                            category = next,
+                            credentials = current.credentials,
+                            filteredResults = filtered,
+                        ),
                     )
                 }
             }
 
             is SearchIntent.ImportAndOpenMedia -> handleImportAndOpen(intent.result)
-            is SearchIntent.OpenVaultSheet -> _uiState.update { it.copy(isVaultSheetOpen = true) }
-            is SearchIntent.CloseVaultSheet -> _uiState.update { it.copy(isVaultSheetOpen = false) }
-            is SearchIntent.SaveTmdbKey -> saveCredential(VaultKey.TMDB_API_KEY, intent.key, "TMDB key saved")
-            is SearchIntent.SaveMetronCredentials -> handleSaveMetron(intent.username, intent.password)
-            is SearchIntent.LaunchAniListOAuth -> handleLaunchAniListOAuth(intent.clientId)
-            is SearchIntent.ValidateManualAniListToken -> handleValidateManualToken(intent.token)
-            is SearchIntent.DisconnectAniList -> handleDisconnectAniList()
-            is SearchIntent.ClearVaultKeys -> handleClearVault()
+            is SearchIntent.OpenVaultSettings -> {
+                viewModelScope.launch {
+                    _effects.emit(SearchEffect.NavigateToVaultSettings)
+                }
+            }
         }
     }
 
@@ -223,90 +207,38 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    private fun saveCredential(key: VaultKey, rawValue: String, confirmationMessage: String) {
-        viewModelScope.launch {
-            secureKeyStore.saveCredential(key, rawValue)
-            _effects.emit(SearchEffect.ShowMessage(confirmationMessage))
-            refreshActiveQueryIfAny()
-        }
-    }
-
-    private fun handleSaveMetron(username: String, password: String) {
-        viewModelScope.launch {
-            secureKeyStore.saveCredential(VaultKey.METRON_USERNAME, username)
-            secureKeyStore.saveCredential(VaultKey.METRON_PASSWORD, password)
-            _effects.emit(SearchEffect.ShowMessage("Metron credentials saved to Vault"))
-            refreshActiveQueryIfAny()
-        }
-    }
-
-    private fun handleLaunchAniListOAuth(clientId: String) {
-        val clean = clientId.trim()
-        if (clean.isEmpty()) {
-            viewModelScope.launch {
-                _effects.emit(SearchEffect.ShowMessage("Enter your AniList Client ID first", isError = true))
-            }
-            return
-        }
-        viewModelScope.launch {
-            secureKeyStore.saveCredential(VaultKey.ANILIST_CLIENT_ID, clean)
-            _uiState.update { it.copy(aniListAuthState = AniListAuthState.Validating) }
-            _effects.emit(SearchEffect.LaunchAniListCustomTabs(clean))
-        }
-    }
-
-    private fun handleValidateManualToken(token: String) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(aniListAuthState = AniListAuthState.Validating) }
-            val resultState = aniListOAuthManager.validateAndPersistToken(token)
-            _uiState.update { it.copy(aniListAuthState = resultState) }
-            when (resultState) {
-                is AniListAuthState.Connected -> {
-                    _effects.emit(
-                        SearchEffect.ShowMessage(
-                            "AniList linked as ${resultState.viewer?.username ?: "member"}",
-                        ),
-                    )
-                    refreshActiveQueryIfAny()
-                }
-                is AniListAuthState.Error -> {
-                    _effects.emit(SearchEffect.ShowMessage(resultState.message, isError = true))
-                }
-                else -> Unit
-            }
-        }
-    }
-
-    private fun handleDisconnectAniList() {
-        viewModelScope.launch {
-            secureKeyStore.removeCredential(VaultKey.ANILIST_ACCESS_TOKEN)
-            _uiState.update { it.copy(aniListAuthState = AniListAuthState.Disconnected) }
-            _effects.emit(SearchEffect.ShowMessage("AniList session removed"))
-        }
-    }
-
-    private fun handleClearVault() {
-        viewModelScope.launch {
-            secureKeyStore.clearAll()
-            _uiState.update { it.copy(aniListAuthState = AniListAuthState.Disconnected) }
-            _effects.emit(SearchEffect.ShowMessage("Cleared Crypto Vault keys"))
-        }
-    }
-
-    private fun refreshActiveQueryIfAny() {
-        val currentQuery = _uiState.value.query.trim()
-        if (currentQuery.length >= 2) {
-            queryTriggerChannel.trySend(
-                SearchTrigger(query = currentQuery, immediate = true, forceRefresh = true),
+    private fun extractUnifiedResults(bundle: UnifiedSearchBundle): ImmutableList<UnifiedSearchResult> =
+        if (bundle.unifiedResults.isNotEmpty() || bundle.sections.isEmpty()) {
+            bundle.unifiedResults
+        } else {
+            MediaNormalizer.deduplicateAndRank(
+                query = bundle.query,
+                candidates = bundle.sections.flatMap { it.results },
             )
         }
-    }
 
-    private fun filterVisibleSections(
-        sections: ImmutableList<SourceSearchSection>,
-        filter: MediaSource?,
-    ): ImmutableList<SourceSearchSection> =
-        filter?.let { target ->
-            sections.filter { it.source == target }.toImmutableList()
-        } ?: sections
+    private fun filterByCategory(
+        results: ImmutableList<UnifiedSearchResult>,
+        category: SearchMediaCategory,
+    ): ImmutableList<UnifiedSearchResult> =
+        if (category == SearchMediaCategory.ALL) {
+            results
+        } else {
+            results.filter { category.matches(it.mediaType) }.toImmutableList()
+        }
+
+    private fun resolveMissingCredentialPrompt(
+        category: SearchMediaCategory,
+        credentials: ApiCredentialsSnapshot,
+        filteredResults: List<UnifiedSearchResult>,
+    ): MissingCategoryCredential? {
+        if (category == SearchMediaCategory.ALL || filteredResults.isNotEmpty()) return null
+        return when (category) {
+            SearchMediaCategory.MOVIES, SearchMediaCategory.TV ->
+                if (!credentials.hasTmdbKey) MissingCategoryCredential.TMDB else null
+            SearchMediaCategory.COMICS ->
+                if (!credentials.hasMetronCredentials) MissingCategoryCredential.METRON else null
+            else -> null
+        }
+    }
 }

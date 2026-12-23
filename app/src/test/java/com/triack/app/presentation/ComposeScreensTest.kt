@@ -45,7 +45,6 @@ import com.triack.app.presentation.library.LibraryUiState
 import com.triack.app.presentation.search.SearchIntent
 import com.triack.app.presentation.search.SearchScreen
 import com.triack.app.presentation.search.SearchUiState
-import com.triack.app.presentation.search.components.ApiVaultBottomSheet
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -229,40 +228,48 @@ class ComposeScreensTest {
     }
 
     @Test
-    fun `SearchScreen renders Multi-Source UI and opens Vault modal intent`() {
-        var vaultOpened = false
+    fun `SearchScreen hides Vault button, filters by MediaType, and shows Settings link on missing TMDB key`() {
+        var vaultSettingsRequested = false
         composeRule.setContent {
             TriackTheme {
                 SearchScreen(
-                    uiState = SearchUiState(),
+                    uiState = SearchUiState(
+                        selectedCategory = com.triack.app.presentation.search.SearchMediaCategory.MOVIES,
+                        missingCategoryPrompt = com.triack.app.presentation.search.MissingCategoryCredential.TMDB,
+                    ),
                     snackbarHostState = SnackbarHostState(),
                     onIntent = { intent ->
-                        if (intent is SearchIntent.OpenVaultSheet) vaultOpened = true
+                        if (intent is SearchIntent.OpenVaultSettings) vaultSettingsRequested = true
                     },
                 )
             }
         }
 
-        composeRule.onNodeWithText("Discover").assertIsDisplayed()
-        composeRule.onNodeWithText("Vault").assertIsDisplayed().performClick()
-        assertTrue(vaultOpened)
+        composeRule.onNodeWithText("Search").assertIsDisplayed()
+        composeRule.onNodeWithText("Vault").assertDoesNotExist()
+        composeRule.onNodeWithText("Books").assertIsDisplayed()
+        composeRule.onNodeWithText("Connect your free TMDB key to search this category").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Vault Settings").assertIsDisplayed().performClick()
+        assertTrue(vaultSettingsRequested)
     }
 
     @Test
-    fun `ApiVaultBottomSheet requires explicit dialog confirmation before erasing vault keys`() {
+    fun `SettingsVaultScreen requires explicit dialog confirmation before erasing vault keys`() {
         var vaultCleared = false
         composeRule.setContent {
             TriackTheme {
-                ApiVaultBottomSheet(
-                    credentials = ApiCredentialsSnapshot(tmdbApiKey = "secret_key", isLoaded = true),
-                    aniListAuthState = AniListAuthState.Disconnected,
-                    onDismiss = {},
-                    onSaveTmdbKey = {},
-                    onSaveMetronCredentials = { _, _ -> },
-                    onLaunchAniListOAuth = {},
-                    onValidateManualToken = {},
-                    onDisconnectAniList = {},
-                    onClearVault = { vaultCleared = true },
+                com.triack.app.presentation.settings.SettingsVaultScreen(
+                    uiState = com.triack.app.presentation.settings.SettingsVaultUiState(
+                        credentials = ApiCredentialsSnapshot(tmdbApiKey = "secret_key", isLoaded = true),
+                        aniListAuthState = AniListAuthState.Disconnected,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onIntent = { intent ->
+                        if (intent is com.triack.app.presentation.settings.SettingsVaultIntent.ClearVaultKeys) {
+                            vaultCleared = true
+                        }
+                    },
                 )
             }
         }

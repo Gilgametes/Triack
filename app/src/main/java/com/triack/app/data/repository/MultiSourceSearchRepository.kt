@@ -8,9 +8,12 @@ import com.triack.app.data.local.entity.SearchCacheEntity
 import com.triack.app.data.local.model.CachedSearchItemDto
 import com.triack.app.data.remote.anilist.graphql.SearchAniListMediaQuery
 import com.triack.app.data.remote.anilist.graphql.type.MediaType as AniListMediaType
+import com.triack.app.data.remote.books.GoogleBooksApiService
+import com.triack.app.data.remote.books.OpenLibraryApiService
 import com.triack.app.data.remote.metron.MetronApiService
 import com.triack.app.data.remote.tmdb.TmdbApiService
 import com.triack.app.domain.model.MediaItem
+import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.MediaSource
 import com.triack.app.domain.model.MediaType
 import com.triack.app.domain.model.SourceSearchSection
@@ -41,6 +44,8 @@ import kotlinx.serialization.json.Json
 class MultiSourceSearchRepository @Inject constructor(
     private val tmdbApiService: TmdbApiService,
     private val metronApiService: MetronApiService,
+    private val openLibraryApiService: OpenLibraryApiService,
+    private val googleBooksApiService: GoogleBooksApiService,
     private val apolloClient: ApolloClient,
     private val searchCacheDao: SearchCacheDao,
     private val secureKeyStore: SecureKeyStore,
@@ -52,7 +57,13 @@ class MultiSourceSearchRepository @Inject constructor(
     override fun searchAllSources(query: String): Flow<UnifiedSearchBundle> = flow {
         val trimmed = query.trim()
         if (trimmed.length < 2) {
-            emit(UnifiedSearchBundle(query = trimmed, sections = persistentListOf()))
+            emit(
+                UnifiedSearchBundle(
+                    query = trimmed,
+                    sections = persistentListOf(),
+                    unifiedResults = persistentListOf(),
+                ),
+            )
             return@flow
         }
 
@@ -66,7 +77,7 @@ class MultiSourceSearchRepository @Inject constructor(
             val aniListDeferred = async {
                 fetchWithRoomCache(
                     source = MediaSource.ANILIST,
-                    sectionTitle = "Anime, Manga & Manhwa · AniList",
+                    sectionTitle = "Anime, Manga & Donghua",
                     normalizedQuery = normalized,
                     nowEpochMillis = now,
                     hasCredentials = true,
@@ -79,11 +90,11 @@ class MultiSourceSearchRepository @Inject constructor(
             val tmdbDeferred = async {
                 fetchWithRoomCache(
                     source = MediaSource.TMDB,
-                    sectionTitle = "Cinema & Television · TMDB",
+                    sectionTitle = "Movies & Television",
                     normalizedQuery = normalized,
                     nowEpochMillis = now,
                     hasCredentials = credentials.hasTmdbKey,
-                    missingMessage = "Add a TMDB API key in Vault to enable Film & TV search.",
+                    missingMessage = "Connect your free TMDB key to search this category.",
                 ) {
                     queryTmdb(trimmed)
                 }
@@ -92,13 +103,39 @@ class MultiSourceSearchRepository @Inject constructor(
             val metronDeferred = async {
                 fetchWithRoomCache(
                     source = MediaSource.METRON,
-                    sectionTitle = "Western Comics · Metron",
+                    sectionTitle = "Comics",
                     normalizedQuery = normalized,
                     nowEpochMillis = now,
                     hasCredentials = credentials.hasMetronCredentials,
-                    missingMessage = "Add Metron credentials in Vault to enable Comics search.",
+                    missingMessage = "Connect your free Metron key to search this category.",
                 ) {
                     queryMetron(trimmed)
+                }
+            }
+
+            val openLibraryDeferred = async {
+                fetchWithRoomCache(
+                    source = MediaSource.OPEN_LIBRARY,
+                    sectionTitle = "Books",
+                    normalizedQuery = normalized,
+                    nowEpochMillis = now,
+                    hasCredentials = true,
+                    missingMessage = "",
+                ) {
+                    queryOpenLibrary(trimmed)
+                }
+            }
+
+            val googleBooksDeferred = async {
+                fetchWithRoomCache(
+                    source = MediaSource.GOOGLE_BOOKS,
+                    sectionTitle = "Books",
+                    normalizedQuery = normalized,
+                    nowEpochMillis = now,
+                    hasCredentials = credentials.hasGoogleBooksKey,
+                    missingMessage = "",
+                ) {
+                    queryGoogleBooks(trimmed)
                 }
             }
 
@@ -106,10 +143,23 @@ class MultiSourceSearchRepository @Inject constructor(
                 aniListDeferred.await(),
                 tmdbDeferred.await(),
                 metronDeferred.await(),
+                openLibraryDeferred.await(),
+                googleBooksDeferred.await(),
             ).toImmutableList()
         }
 
-        emit(UnifiedSearchBundle(query = trimmed, sections = sections))
+        val unified = MediaNormalizer.deduplicateAndRank(
+            query = trimmed,
+            candidates = sections.flatMap { it.results },
+        )
+
+        emit(
+            UnifiedSearchBundle(
+                query = trimmed,
+                sections = sections,
+                unifiedResults = unified,
+            ),
+        )
     }.flowOn(ioDispatcher)
 
     override suspend fun importSearchResult(result: UnifiedSearchResult): MediaItem =
@@ -144,7 +194,6 @@ class MultiSourceSearchRepository @Inject constructor(
                     title = sectionTitle,
                     results = decoded.toImmutableList(),
                     status = SourceStatusState.FROM_CACHE,
-                    message = "Cached (24h TTL)",
                 )
             }
         }
@@ -182,7 +231,7 @@ class MultiSourceSearchRepository @Inject constructor(
                 title = sectionTitle,
                 results = persistentListOf(),
                 status = SourceStatusState.ERROR,
-                message = throwable.message ?: "${source.displayName} request unavailable",
+                message = throwable.message ?: "Catalog request unavailable",
             )
         }
     }
@@ -193,7 +242,7 @@ class MultiSourceSearchRepository @Inject constructor(
         ).execute()
 
         if (response.hasErrors() && response.data == null) {
-            val message = response.errors?.firstOrNull()?.message ?: "AniList GraphQL error"
+            val message = response.errors?.firstOrNull()?.message ?: "Anime catalog error"
             throw IllegalStateException(message)
         }
 
@@ -237,7 +286,10 @@ class MultiSourceSearchRepository @Inject constructor(
                 unitRuntimeMinutes = runtimeEstimate,
                 genres = media.genres.orEmpty().filterNotNull().take(4).toImmutableList(),
                 averageRating = media.averageScore?.let { it / 10.0 },
-                creatorOrStudio = media.studios?.nodes.orEmpty().firstOrNull()?.name,
+                creatorOrStudio = MediaNormalizer.sanitizeCreator(
+                    media.studios?.nodes.orEmpty().firstOrNull()?.name,
+                ),
+                popularityScore = (media.averageScore ?: 65).toDouble() * 3.0,
             )
         }
     }
@@ -246,7 +298,7 @@ class MultiSourceSearchRepository @Inject constructor(
         val response = tmdbApiService.searchMulti(query = query)
         return response.results
             .filter { it.mediaType == "movie" || it.mediaType == "tv" }
-            .take(12)
+            .take(15)
             .map { dto ->
                 val isMovie = dto.mediaType == "movie"
                 val type = if (isMovie) MediaType.MOVIE else MediaType.TV
@@ -270,10 +322,11 @@ class MultiSourceSearchRepository @Inject constructor(
                     releaseYear = year,
                     totalUnits = if (isMovie) 1 else null,
                     totalSeasons = if (isMovie) 1 else null,
-                    unitRuntimeMinutes = if (isMovie) 120 else 45,
+                    unitRuntimeMinutes = if (isMovie) 0 else 45,
                     genres = dto.genreIds.mapNotNull(::resolveTmdbGenreLabel).take(4).toImmutableList(),
                     averageRating = dto.voteAverage?.takeIf { it > 0.0 },
-                    creatorOrStudio = "TMDB",
+                    creatorOrStudio = null,
+                    popularityScore = dto.popularity ?: ((dto.voteCount ?: 0) * 0.1),
                 )
             }
     }
@@ -293,7 +346,75 @@ class MultiSourceSearchRepository @Inject constructor(
                 totalSeasons = dto.volume ?: 1,
                 unitRuntimeMinutes = 15,
                 genres = persistentListOf("Comics"),
-                creatorOrStudio = dto.publisher?.name ?: "Metron",
+                creatorOrStudio = MediaNormalizer.sanitizeCreator(dto.publisher?.name),
+                popularityScore = (dto.issueCount ?: 1).coerceAtMost(200).toDouble(),
+            )
+        }
+    }
+
+    private suspend fun queryOpenLibrary(query: String): List<UnifiedSearchResult> {
+        val response = openLibraryApiService.searchBooks(query = query, limit = 15)
+        return response.docs
+            .filter { it.title.isNotBlank() }
+            .take(15)
+            .map { doc ->
+                val workId = doc.key.removePrefix("/works/").trim().ifEmpty {
+                    doc.title.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "_")
+                }
+                val coverUrl = doc.coverId?.let { "$OPEN_LIBRARY_COVER_BASE/$it-L.jpg" }
+                val author = MediaNormalizer.sanitizeCreator(doc.authorNames.take(2).joinToString(", "))
+                val ratingNormalized = doc.ratingsAverage?.let { avg ->
+                    if (avg <= 5.0) avg * 2.0 else avg
+                }
+                UnifiedSearchResult(
+                    id = "openlibrary_book_$workId",
+                    externalId = workId,
+                    source = MediaSource.OPEN_LIBRARY,
+                    mediaType = MediaType.BOOK,
+                    title = doc.title.trim(),
+                    posterUrl = coverUrl,
+                    releaseYear = doc.firstPublishYear,
+                    totalUnits = doc.medianPages,
+                    totalPages = doc.medianPages,
+                    totalSeasons = 1,
+                    unitRuntimeMinutes = 2,
+                    genres = doc.subjects.filter { it.length in 2..22 }.take(3).toImmutableList(),
+                    averageRating = ratingNormalized,
+                    creatorOrStudio = author,
+                    popularityScore = ((doc.ratingsCount ?: 0) * 0.5).coerceAtMost(450.0),
+                )
+            }
+    }
+
+    private suspend fun queryGoogleBooks(query: String): List<UnifiedSearchResult> {
+        val response = googleBooksApiService.searchVolumes(query = query, maxResults = 12)
+        return response.items.mapNotNull { volume ->
+            val info = volume.volumeInfo ?: return@mapNotNull null
+            val rawCover = info.imageLinks?.thumbnail ?: info.imageLinks?.smallThumbnail
+            val httpsCover = rawCover?.replace("http://", "https://")
+                ?.replace("zoom=5", "zoom=1")
+            val author = MediaNormalizer.sanitizeCreator(info.authors.take(2).joinToString(", "))
+            val year = info.publishedDate?.take(4)?.toIntOrNull()
+            val ratingNormalized = info.averageRating?.let { avg ->
+                if (avg <= 5.0) avg * 2.0 else avg
+            }
+            UnifiedSearchResult(
+                id = "googlebooks_book_${volume.id}",
+                externalId = volume.id,
+                source = MediaSource.GOOGLE_BOOKS,
+                mediaType = MediaType.BOOK,
+                title = info.title.trim(),
+                synopsis = info.description.orEmpty(),
+                posterUrl = httpsCover,
+                releaseYear = year,
+                totalUnits = info.pageCount,
+                totalPages = info.pageCount,
+                totalSeasons = 1,
+                unitRuntimeMinutes = 2,
+                genres = info.categories.take(3).toImmutableList(),
+                averageRating = ratingNormalized,
+                creatorOrStudio = author,
+                popularityScore = ((info.ratingsCount ?: 0) * 0.6).coerceAtMost(480.0),
             )
         }
     }
@@ -318,11 +439,13 @@ class MultiSourceSearchRepository @Inject constructor(
                 backdropUrl = item.backdropUrl,
                 releaseYear = item.releaseYear,
                 totalUnits = item.totalUnits,
+                totalPages = item.totalPages,
                 totalSeasons = item.totalSeasons,
                 unitRuntimeMinutes = item.unitRuntimeMinutes,
                 genres = item.genres,
                 averageRating = item.averageRating,
-                creatorOrStudio = item.creatorOrStudio,
+                creatorOrStudio = MediaNormalizer.sanitizeCreator(item.creatorOrStudio),
+                popularityScore = item.popularityScore,
             )
         }
         val serialized = json.encodeToString(ListSerializer(CachedSearchItemDto.serializer()), dtos)
@@ -357,11 +480,13 @@ class MultiSourceSearchRepository @Inject constructor(
                     backdropUrl = dto.backdropUrl,
                     releaseYear = dto.releaseYear,
                     totalUnits = dto.totalUnits,
+                    totalPages = dto.totalPages,
                     totalSeasons = dto.totalSeasons,
                     unitRuntimeMinutes = dto.unitRuntimeMinutes,
                     genres = dto.genres.toImmutableList(),
                     averageRating = dto.averageRating,
-                    creatorOrStudio = dto.creatorOrStudio,
+                    creatorOrStudio = MediaNormalizer.sanitizeCreator(dto.creatorOrStudio),
+                    popularityScore = dto.popularityScore,
                     fromCache = true,
                 )
             }
@@ -394,5 +519,6 @@ class MultiSourceSearchRepository @Inject constructor(
         val HTML_STRIP_REGEX = Regex("<[^>]*>")
         const val TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
         const val TMDB_BACKDROP_BASE = "https://image.tmdb.org/t/p/w1280"
+        const val OPEN_LIBRARY_COVER_BASE = "https://covers.openlibrary.org/b/id"
     }
 }

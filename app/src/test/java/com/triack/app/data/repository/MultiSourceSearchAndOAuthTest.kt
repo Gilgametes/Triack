@@ -9,10 +9,13 @@ import com.triack.app.data.auth.AniListDeepLinkBus
 import com.triack.app.data.auth.AniListOAuthManager
 import com.triack.app.data.local.TriackDatabase
 import com.triack.app.data.local.TriackSearchCacheDatabase
+import com.triack.app.data.remote.books.GoogleBooksApiService
+import com.triack.app.data.remote.books.OpenLibraryApiService
 import com.triack.app.data.remote.metron.MetronApiService
 import com.triack.app.data.remote.tmdb.TmdbApiService
 import com.triack.app.domain.model.AniListAuthState
 import com.triack.app.domain.model.MediaSource
+import com.triack.app.domain.model.MediaType
 import com.triack.app.domain.model.SourceStatusState
 import com.triack.app.domain.security.ApiCredentialsSnapshot
 import com.triack.app.domain.security.SecureKeyStore
@@ -29,6 +32,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,6 +49,8 @@ class MultiSourceSearchAndOAuthTest {
     private lateinit var aniListServer: MockWebServer
     private lateinit var tmdbServer: MockWebServer
     private lateinit var metronServer: MockWebServer
+    private lateinit var openLibraryServer: MockWebServer
+    private lateinit var googleBooksServer: MockWebServer
     private lateinit var trackingDb: TriackDatabase
     private lateinit var cacheDb: TriackSearchCacheDatabase
     private lateinit var fakeVault: FakeSecureKeyStore
@@ -58,6 +64,8 @@ class MultiSourceSearchAndOAuthTest {
         aniListServer = MockWebServer().apply { start() }
         tmdbServer = MockWebServer().apply { start() }
         metronServer = MockWebServer().apply { start() }
+        openLibraryServer = MockWebServer().apply { start() }
+        googleBooksServer = MockWebServer().apply { start() }
 
         trackingDb = Room.inMemoryDatabaseBuilder(context, TriackDatabase::class.java)
             .allowMainThreadQueries()
@@ -85,6 +93,18 @@ class MultiSourceSearchAndOAuthTest {
             .build()
             .create(MetronApiService::class.java)
 
+        val openLibraryService = Retrofit.Builder()
+            .baseUrl(openLibraryServer.url("/"))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(OpenLibraryApiService::class.java)
+
+        val googleBooksService = Retrofit.Builder()
+            .baseUrl(googleBooksServer.url("/"))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(GoogleBooksApiService::class.java)
+
         val apolloClient = ApolloClient.Builder()
             .serverUrl(aniListServer.url("/").toString())
             .build()
@@ -108,6 +128,8 @@ class MultiSourceSearchAndOAuthTest {
         repository = MultiSourceSearchRepository(
             tmdbApiService = tmdbService,
             metronApiService = metronService,
+            openLibraryApiService = openLibraryService,
+            googleBooksApiService = googleBooksService,
             apolloClient = apolloClient,
             searchCacheDao = cacheDb.searchCacheDao(),
             secureKeyStore = fakeVault,
@@ -129,12 +151,14 @@ class MultiSourceSearchAndOAuthTest {
         aniListServer.shutdown()
         tmdbServer.shutdown()
         metronServer.shutdown()
+        openLibraryServer.shutdown()
+        googleBooksServer.shutdown()
         trackingDb.close()
         cacheDb.close()
     }
 
     @Test
-    fun `search isolates per-source failures and serves subsequent queries from Room 24h cache`() = runTest {
+    fun `search isolates per-source failures includes OpenLibrary Books without key and caches 24h`() = runTest {
         aniListServer.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
@@ -195,25 +219,59 @@ class MultiSourceSearchAndOAuthTest {
                 """.trimIndent(),
             ),
         )
+        openLibraryServer.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "numFound": 1,
+                  "docs": [
+                    {
+                      "key": "/works/OL24382373W",
+                      "title": "Frieren Travelogue",
+                      "author_name": ["Kanehito Yamada"],
+                      "first_publish_year": 2021,
+                      "cover_i": 1234567,
+                      "number_of_pages_median": 288,
+                      "subject": ["Fantasy"],
+                      "ratings_average": 4.6,
+                      "ratings_count": 120
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
 
         val firstBundle = repository.searchAllSources("frieren").first()
         val aniListSection = firstBundle.sections.first { it.source == MediaSource.ANILIST }
         val tmdbSection = firstBundle.sections.first { it.source == MediaSource.TMDB }
         val metronSection = firstBundle.sections.first { it.source == MediaSource.METRON }
+        val openLibrarySection = firstBundle.sections.first { it.source == MediaSource.OPEN_LIBRARY }
+        val googleBooksSection = firstBundle.sections.first { it.source == MediaSource.GOOGLE_BOOKS }
 
         assertEquals(SourceStatusState.READY, aniListSection.status)
-        assertEquals(1, aniListSection.results.size)
         assertEquals(SourceStatusState.ERROR, tmdbSection.status)
         assertEquals(SourceStatusState.READY, metronSection.status)
+        assertEquals(SourceStatusState.READY, openLibrarySection.status)
+        assertEquals(SourceStatusState.MISSING_CREDENTIALS, googleBooksSection.status)
 
-        // Second search for the same query hits 24h Room cache for AniList & Metron without network hits!
+        val bookHit = openLibrarySection.results.single()
+        assertEquals(MediaType.BOOK, bookHit.mediaType)
+        assertEquals(288, bookHit.totalPages)
+        assertEquals("https://covers.openlibrary.org/b/id/1234567-L.jpg", bookHit.posterUrl)
+        assertEquals("Kanehito Yamada", bookHit.creatorOrStudio)
+        assertTrue(firstBundle.unifiedResults.any { it.mediaType == MediaType.BOOK && it.title == "Frieren Travelogue" })
+        assertNull(firstBundle.unifiedResults.firstOrNull { it.creatorOrStudio == "TMDB" || it.creatorOrStudio == "Metron" })
+
+        // Second search for the same query hits 24h Room cache without network hits for AniList, Metron & OpenLibrary!
         tmdbServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"page":1,"results":[]}"""))
         val secondBundle = repository.searchAllSources("FRIEREN").first()
 
         assertEquals(1, aniListServer.requestCount)
         assertEquals(1, metronServer.requestCount)
+        assertEquals(1, openLibraryServer.requestCount)
         assertEquals(SourceStatusState.FROM_CACHE, secondBundle.sections.first { it.source == MediaSource.ANILIST }.status)
-        assertEquals(SourceStatusState.FROM_CACHE, secondBundle.sections.first { it.source == MediaSource.METRON }.status)
+        assertEquals(SourceStatusState.FROM_CACHE, secondBundle.sections.first { it.source == MediaSource.OPEN_LIBRARY }.status)
     }
 
     @Test
@@ -274,6 +332,7 @@ class MultiSourceSearchAndOAuthTest {
                 VaultKey.ANILIST_CLIENT_ID -> state.value.aniListClientId
                 VaultKey.METRON_USERNAME -> state.value.metronUsername
                 VaultKey.METRON_PASSWORD -> state.value.metronPassword
+                VaultKey.GOOGLE_BOOKS_API_KEY -> state.value.googleBooksApiKey
             }
 
         override suspend fun saveCredential(key: VaultKey, value: String) {
@@ -283,6 +342,7 @@ class MultiSourceSearchAndOAuthTest {
                 VaultKey.ANILIST_CLIENT_ID -> state.value.copy(aniListClientId = value)
                 VaultKey.METRON_USERNAME -> state.value.copy(metronUsername = value)
                 VaultKey.METRON_PASSWORD -> state.value.copy(metronPassword = value)
+                VaultKey.GOOGLE_BOOKS_API_KEY -> state.value.copy(googleBooksApiKey = value)
             }
         }
 

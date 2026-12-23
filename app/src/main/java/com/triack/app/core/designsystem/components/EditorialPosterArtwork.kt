@@ -178,10 +178,10 @@ private fun ArchivalFolioCover(
                 Text(
                     text = monogram,
                     style = TriackTypography.EditorialPlateTitle.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 18.sp,
                     ),
-                    color = TriackColors.ChampagneAmber,
+                    color = TriackColors.ObsidianPearl,
                     maxLines = 1,
                 )
             }
@@ -195,9 +195,9 @@ private fun ArchivalFolioCover(
                         mediaType.displayName.uppercase(),
                         releaseYear?.toString(),
                     ).joinToString(" · "),
-                    style = TriackTypography.NumericMeta.copy(
+                    style = TriackTypography.MonoMeta.copy(
                         fontSize = 10.sp,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = 0.5.sp,
                     ),
                     color = TriackColors.MutedTitanium,
                     maxLines = 1,
@@ -209,13 +209,13 @@ private fun ArchivalFolioCover(
                         modifier = Modifier
                             .width(18.dp)
                             .height(1.dp)
-                            .background(TriackColors.ChampagneAmber),
+                            .background(TriackColors.ObsidianPearl.copy(alpha = 0.4f)),
                     )
                     Text(
                         text = monogram,
                         style = TriackTypography.EditorialPlateTitle.copy(
-                            fontSize = 32.sp,
-                            lineHeight = 36.sp,
+                            fontSize = 28.sp,
+                            lineHeight = 32.sp,
                         ),
                         color = TriackColors.ObsidianPearl,
                         maxLines = 1,

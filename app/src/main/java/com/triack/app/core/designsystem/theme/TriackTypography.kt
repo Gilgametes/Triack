@@ -29,52 +29,57 @@ object TriackTypography {
     @OptIn(ExperimentalTextApi::class)
     val GroteskFamily = FontFamily(
         Font(
-            resId = R.font.schibsted_grotesk,
+            resId = R.font.plus_jakarta_sans,
             weight = FontWeight.Normal,
             variationSettings = FontVariation.Settings(FontVariation.weight(400)),
         ),
         Font(
-            resId = R.font.schibsted_grotesk,
+            resId = R.font.plus_jakarta_sans,
             weight = FontWeight.Medium,
             variationSettings = FontVariation.Settings(FontVariation.weight(500)),
         ),
         Font(
-            resId = R.font.schibsted_grotesk,
+            resId = R.font.plus_jakarta_sans,
             weight = FontWeight.SemiBold,
             variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
         Font(
-            resId = R.font.schibsted_grotesk,
+            resId = R.font.plus_jakarta_sans,
             weight = FontWeight.Bold,
             variationSettings = FontVariation.Settings(FontVariation.weight(700)),
         ),
     )
 
     @OptIn(ExperimentalTextApi::class)
-    val EditorialSerifFamily = FontFamily(
+    val DotoDisplayFamily = FontFamily(
         Font(
-            resId = R.font.bodoni_moda,
-            weight = FontWeight.Medium,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(500),
-                FontVariation.opticalSizing(32.sp),
-            ),
-        ),
-        Font(
-            resId = R.font.bodoni_moda,
+            resId = R.font.doto,
             weight = FontWeight.SemiBold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(600),
-                FontVariation.opticalSizing(44.sp),
-            ),
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
         Font(
-            resId = R.font.bodoni_moda,
+            resId = R.font.doto,
             weight = FontWeight.Bold,
-            variationSettings = FontVariation.Settings(
-                FontVariation.weight(700),
-                FontVariation.opticalSizing(48.sp),
-            ),
+            variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+        ),
+        Font(
+            resId = R.font.doto,
+            weight = FontWeight.ExtraBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(800)),
+        ),
+    )
+
+    @OptIn(ExperimentalTextApi::class)
+    val MonoTelemetryFamily = FontFamily(
+        Font(
+            resId = R.font.jetbrains_mono,
+            weight = FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+        ),
+        Font(
+            resId = R.font.jetbrains_mono,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
         ),
     )
 
@@ -83,7 +88,7 @@ object TriackTypography {
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 32.sp,
-        letterSpacing = (-0.7).sp,
+        letterSpacing = (-0.8).sp,
         color = TriackColors.ObsidianPearl,
     )
 
@@ -92,35 +97,45 @@ object TriackTypography {
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 29.sp,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-0.6).sp,
         color = TriackColors.ObsidianPearl,
     )
 
     val EditorialPlateTitle = TextStyle(
-        fontFamily = EditorialSerifFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = GroteskFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = 22.sp,
         lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = (-0.5).sp,
+        color = TriackColors.ObsidianPearl,
+    )
+
+    val DotoRank = TextStyle(
+        fontFamily = DotoDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.5.sp,
+        fontFeatureSettings = "tnum",
         color = TriackColors.ObsidianPearl,
     )
 
     val BentoHeroMetric = TextStyle(
-        fontFamily = EditorialSerifFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 46.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-1.2).sp,
+        fontFamily = DotoDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 44.sp,
+        lineHeight = 46.sp,
+        letterSpacing = (-0.5).sp,
         fontFeatureSettings = "tnum",
         color = TriackColors.ObsidianPearl,
     )
 
     val BentoMetricMedium = TextStyle(
-        fontFamily = GroteskFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.5).sp,
+        fontFamily = DotoDisplayFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.4).sp,
         fontFeatureSettings = "tnum",
         color = TriackColors.ObsidianPearl,
     )
@@ -187,6 +202,15 @@ object TriackTypography {
 
     val NumericMeta = TextStyle(
         fontFamily = GroteskFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontFeatureSettings = "tnum",
+        color = TriackColors.MutedTitanium,
+    )
+
+    val MonoMeta = TextStyle(
+        fontFamily = MonoTelemetryFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,

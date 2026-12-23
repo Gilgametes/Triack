@@ -25,8 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,33 +50,38 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.triack.app.core.designsystem.components.BottomNavFadeOverlay
 import com.triack.app.core.designsystem.components.FloatingGlassNavigationPill
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.presentation.dashboard.DashboardRoute
 import com.triack.app.presentation.detail.MediaDetailRoute
 import com.triack.app.presentation.detail.MediaDetailViewModel
+import com.triack.app.presentation.home.HomeRoute
 import com.triack.app.presentation.library.LibraryRoute
 import com.triack.app.presentation.search.SearchRoute
+import com.triack.app.presentation.settings.SettingsVaultRoute
 
 private enum class TopLevelTab(
     val route: String,
     val label: String,
     val icon: ImageVector,
 ) {
+    HOME("home", "Home", Icons.Rounded.Home),
     LIBRARY("library", "Library", Icons.Rounded.Bookmarks),
-    SEARCH("search", "Discover", Icons.Rounded.Search),
-    DASHBOARD("dashboard", "Pulse", Icons.Rounded.BarChart),
+    SEARCH("search", "Search", Icons.Rounded.Search),
+    PROFILE("profile", "Profile", Icons.Rounded.Person),
 }
 
 private const val ROUTE_DETAIL_PATTERN = "detail/{${MediaDetailViewModel.ARG_MEDIA_ID}}"
+private const val ROUTE_SETTINGS_VAULT = "settings/vault"
 
 @Composable
 fun TriackNavRoot() {
@@ -84,15 +90,17 @@ fun TriackNavRoot() {
     val currentRoute = backStackEntry?.destination?.route
     val haptics = LocalTriackHaptics.current
     val reducedMotion = LocalReducedMotion.current
+    val palette = TriackThemeTokens.palette
 
-    val showFloatingNav = currentRoute == TopLevelTab.LIBRARY.route ||
+    val showFloatingNav = currentRoute == TopLevelTab.HOME.route ||
+        currentRoute == TopLevelTab.LIBRARY.route ||
         currentRoute == TopLevelTab.SEARCH.route ||
-        currentRoute == TopLevelTab.DASHBOARD.route
+        currentRoute == TopLevelTab.PROFILE.route
 
     SharedTransitionLayout(
         modifier = Modifier
             .fillMaxSize()
-            .background(TriackColors.VoidCanvas),
+            .background(palette.canvas),
     ) {
         CompositionLocalProvider(LocalSharedTransitionScope provides this) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -130,6 +138,34 @@ fun TriackNavRoot() {
                         }
                     },
                 ) {
+                    composable(TopLevelTab.HOME.route) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            HomeRoute(
+                                onOpenMediaDetail = { mediaId ->
+                                    navController.navigate("detail/${Uri.encode(mediaId)}")
+                                },
+                                onOpenSearch = {
+                                    navController.navigate(TopLevelTab.SEARCH.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                onOpenLibrary = {
+                                    navController.navigate(TopLevelTab.LIBRARY.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                            )
+                        }
+                    }
+
                     composable(TopLevelTab.LIBRARY.route) {
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                             LibraryRoute(
@@ -155,13 +191,28 @@ fun TriackNavRoot() {
                                 onOpenMediaDetail = { mediaId ->
                                     navController.navigate("detail/${Uri.encode(mediaId)}")
                                 },
+                                onOpenVaultSettings = {
+                                    navController.navigate(ROUTE_SETTINGS_VAULT)
+                                },
                             )
                         }
                     }
 
-                    composable(TopLevelTab.DASHBOARD.route) {
+                    composable(TopLevelTab.PROFILE.route) {
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                            DashboardRoute()
+                            DashboardRoute(
+                                onOpenSettings = {
+                                    navController.navigate(ROUTE_SETTINGS_VAULT)
+                                },
+                            )
+                        }
+                    }
+
+                    composable(ROUTE_SETTINGS_VAULT) {
+                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                            SettingsVaultRoute(
+                                onNavigateBack = { navController.popBackStack() },
+                            )
                         }
                     }
 
@@ -179,6 +230,12 @@ fun TriackNavRoot() {
                             )
                         }
                     }
+                }
+
+                if (showFloatingNav) {
+                    BottomNavFadeOverlay(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
 
                 AnimatedVisibility(
@@ -202,7 +259,7 @@ fun TriackNavRoot() {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     FloatingGlassNavigationPill(
                         modifier = Modifier.selectableGroup(),
@@ -216,7 +273,7 @@ fun TriackNavRoot() {
                                     .triackPressScale(interactionSource = interaction)
                                     .clip(TriackShapes.PillShape)
                                     .background(
-                                        if (selected) TriackColors.RaisedControl
+                                        if (selected) palette.activePillBg
                                         else Color.Transparent,
                                     )
                                     .selectable(
@@ -236,22 +293,23 @@ fun TriackNavRoot() {
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(
                                     imageVector = tab.icon,
                                     contentDescription = tab.label,
-                                    tint = if (selected) TriackColors.ObsidianPearl else TriackColors.SubtleGraphite,
-                                    modifier = Modifier.size(18.dp),
+                                    tint = if (selected) palette.activePillContent else palette.textSecondary,
+                                    modifier = Modifier.size(17.dp),
                                 )
                                 Text(
                                     text = tab.label,
-                                    style = TriackTypography.BodyCompact.copy(
+                                    style = TriackTypography.ChipLabel.copy(
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     ),
-                                    color = if (selected) TriackColors.ObsidianPearl else TriackColors.SubtleGraphite,
+                                    color = if (selected) palette.activePillContent else palette.textSecondary,
+                                    maxLines = 1,
                                 )
                             }
                         }

@@ -12,8 +12,8 @@ enum class MediaType(
 ) {
     MOVIE(
         displayName = "Movie",
-        unitSingular = "Watch",
-        unitPlural = "Watches",
+        unitSingular = "Film",
+        unitPlural = "Films",
         isChapterBased = false,
         isEpisodicScreen = true,
     ),
@@ -40,8 +40,8 @@ enum class MediaType(
     ),
     BOOK(
         displayName = "Book",
-        unitSingular = "Chapter",
-        unitPlural = "Chapters",
+        unitSingular = "Page",
+        unitPlural = "Pages",
         isChapterBased = true,
         isEpisodicScreen = false,
     ),
@@ -81,10 +81,27 @@ enum class MediaType(
 }
 
 @Immutable
+enum class BookTrackingUnit(
+    val singular: String,
+    val plural: String,
+) {
+    PAGES("Page", "Pages"),
+    CHAPTERS("Chapter", "Chapters"),
+    ;
+
+    companion object {
+        fun fromNameOrDefault(name: String?): BookTrackingUnit =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: PAGES
+    }
+}
+
+@Immutable
 enum class MediaSource(val displayName: String) {
     TMDB("TMDB"),
     ANILIST("AniList"),
     METRON("Metron"),
+    OPEN_LIBRARY("Open Library"),
+    GOOGLE_BOOKS("Google Books"),
     LOCAL("Triack"),
     ;
 
@@ -96,12 +113,12 @@ enum class MediaSource(val displayName: String) {
 
 @Immutable
 enum class TrackingState(val displayName: String) {
-    PLANNING("Up Next"),
+    PLANNING("Plan to Start"),
     IN_PROGRESS("In Progress"),
     COMPLETED("Completed"),
     PAUSED("On Hold"),
     DROPPED("Dropped"),
-    REWATCHING("Re-experiencing"),
+    REWATCHING("Rewatching"),
     ;
 
     companion object {

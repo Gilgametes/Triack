@@ -22,6 +22,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +39,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
+import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
@@ -49,12 +54,14 @@ import com.triack.app.presentation.dashboard.components.WeeklyActivityChartCard
 
 @Composable
 fun DashboardRoute(
+    onOpenSettings: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     DashboardScreen(
         uiState = uiState,
         onIntent = viewModel::onIntent,
+        onOpenSettings = onOpenSettings,
     )
 }
 
@@ -62,6 +69,7 @@ fun DashboardRoute(
 fun DashboardScreen(
     uiState: DashboardUiState,
     onIntent: (DashboardIntent) -> Unit,
+    onOpenSettings: () -> Unit = {},
 ) {
     val haptics = LocalTriackHaptics.current
 
@@ -105,20 +113,54 @@ fun DashboardScreen(
                     key = "dashboard_header",
                     contentType = "header",
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .padding(bottom = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "Pulse",
-                            style = TriackTypography.HeroTitle,
-                        )
-                        Text(
-                            text = "Cadence, hours, and genre balance",
-                            style = TriackTypography.BodyCompact,
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(
+                                text = "Pulse",
+                                style = TriackTypography.HeroTitle,
+                            )
+                            Text(
+                                text = "Cadence, hours, and genre balance",
+                                style = TriackTypography.BodyCompact,
+                            )
+                        }
+
+                        val settingsInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .triackPressScale(settingsInteraction)
+                                .clip(CircleShape)
+                                .background(TriackColors.ElevatedSurface)
+                                .hairlineBorder(shape = CircleShape)
+                                .clickable(
+                                    interactionSource = settingsInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                    onClickLabel = "Settings & Vault",
+                                ) {
+                                    haptics.tick()
+                                    onOpenSettings()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Settings",
+                                tint = TriackColors.ObsidianPearl,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
 

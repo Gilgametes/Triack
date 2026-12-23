@@ -12,6 +12,7 @@ enum class VaultKey(
     ANILIST_CLIENT_ID("vault_anilist_client_id", "AniList Client ID"),
     METRON_USERNAME("vault_metron_username", "Metron Username"),
     METRON_PASSWORD("vault_metron_password", "Metron Password"),
+    GOOGLE_BOOKS_API_KEY("vault_google_books_api_key", "Google Books API Key"),
     ;
 }
 
@@ -22,6 +23,7 @@ data class ApiCredentialsSnapshot(
     val aniListClientId: String? = null,
     val metronUsername: String? = null,
     val metronPassword: String? = null,
+    val googleBooksApiKey: String? = null,
     val isLoaded: Boolean = false,
 ) {
     val hasTmdbKey: Boolean
@@ -36,12 +38,16 @@ data class ApiCredentialsSnapshot(
     val hasMetronCredentials: Boolean
         get() = !metronUsername.isNullOrBlank() && !metronPassword.isNullOrBlank()
 
+    val hasGoogleBooksKey: Boolean
+        get() = !googleBooksApiKey.isNullOrBlank()
+
     override fun toString(): String =
         "ApiCredentialsSnapshot(" +
             "hasTmdbKey=$hasTmdbKey, " +
             "hasAniListToken=$hasAniListToken, " +
             "hasAniListClientId=$hasAniListClientId, " +
             "hasMetronCredentials=$hasMetronCredentials, " +
+            "hasGoogleBooksKey=$hasGoogleBooksKey, " +
             "isLoaded=$isLoaded)"
 }
 

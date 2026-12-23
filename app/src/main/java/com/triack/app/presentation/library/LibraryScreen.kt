@@ -546,7 +546,12 @@ private fun SpotlightPosterCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${bundle.media.mediaType.unitSingular} ${bundle.nextUnitNumber} · ${bundle.media.unitRuntimeMinutes}m",
+                text = if (bundle.media.mediaType == MediaType.MOVIE) {
+                    com.triack.app.domain.model.MediaNormalizer.formatRuntime(bundle.media.unitRuntimeMinutes)
+                        .ifEmpty { bundle.media.mediaType.displayName }
+                } else {
+                    "${bundle.activeUnitSingular} ${bundle.nextUnitNumber}"
+                },
                 style = TriackTypography.NumericMeta,
                 color = TriackColors.SubtleGraphite,
                 maxLines = 1,
@@ -604,7 +609,9 @@ private fun LibraryCollectionRow(
             mediaType = bundle.media.mediaType,
             posterUrl = bundle.media.posterUrl,
             releaseYear = bundle.media.releaseYear,
-            creatorOrStudio = bundle.media.creatorOrStudio,
+            creatorOrStudio = com.triack.app.domain.model.MediaNormalizer.sanitizeCreator(
+                bundle.media.creatorOrStudio,
+            ),
             compactFallback = true,
             cornerRadius = 6.dp,
             modifier = posterModifier,
@@ -629,18 +636,14 @@ private fun LibraryCollectionRow(
                     Icon(
                         imageVector = Icons.Rounded.Bookmark,
                         contentDescription = "Pinned",
-                        tint = TriackColors.ChampagneAmber,
+                        tint = TriackColors.ActionIvory,
                         modifier = Modifier.size(13.dp),
                     )
                 }
             }
 
             Text(
-                text = listOfNotNull(
-                    bundle.media.mediaType.displayName,
-                    bundle.media.releaseYear?.toString(),
-                    bundle.media.creatorOrStudio,
-                ).joinToString(" · "),
+                text = com.triack.app.domain.model.MediaNormalizer.formatLibrarySubtitle(bundle),
                 style = TriackTypography.NumericMeta,
                 color = TriackColors.SubtleGraphite,
                 maxLines = 1,
@@ -659,28 +662,25 @@ private fun LibraryCollectionRow(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "Completed",
+                        text = if (bundle.status.rewatchCount > 1) {
+                            "Watched ${bundle.status.rewatchCount}×"
+                        } else {
+                            "Completed"
+                        },
                         style = TriackTypography.NumericMeta,
                         color = TriackColors.JadeMint,
                     )
                 } else {
                     TriackProgressRing(
                         progress = bundle.progressFraction,
-                        activeColor = TriackColors.ChampagneAmber,
+                        activeColor = TriackColors.SignatureVolt,
                         modifier = Modifier.size(13.dp),
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RollingNumberText(
-                            value = bundle.status.currentUnit,
-                            style = TriackTypography.NumericMeta.copy(fontWeight = FontWeight.SemiBold),
-                            color = TriackColors.ObsidianPearl,
-                        )
-                        Text(
-                            text = bundle.media.totalUnits?.let { " of $it ${bundle.media.mediaType.unitPlural.lowercase()}" }
-                                ?: " ${bundle.media.mediaType.unitPlural.lowercase()}",
-                            style = TriackTypography.NumericMeta,
-                        )
-                    }
+                    Text(
+                        text = com.triack.app.domain.model.MediaNormalizer.formatProgressLine(bundle),
+                        style = TriackTypography.NumericMeta,
+                        color = TriackColors.ObsidianPearl,
+                    )
                 }
             }
         }

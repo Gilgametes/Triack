@@ -6,4 +6,7 @@ object ApiHosts {
     const val ANILIST_GRAPHQL = "graphql.anilist.co"
     const val ANILIST_OAUTH = "anilist.co"
     const val METRON_API = "metron.cloud"
+    const val OPEN_LIBRARY_API = "openlibrary.org"
+    const val OPEN_LIBRARY_COVERS = "covers.openlibrary.org"
+    const val GOOGLE_BOOKS_API = "www.googleapis.com"
 }

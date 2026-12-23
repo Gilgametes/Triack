@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,33 +66,28 @@ import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
 import com.triack.app.core.designsystem.theme.triackPressScale
-import com.triack.app.domain.model.MediaSource
-import com.triack.app.domain.model.SourceStatusState
+import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.UnifiedSearchResult
-import com.triack.app.presentation.search.components.ApiVaultBottomSheet
 
 @Composable
 fun SearchRoute(
     onOpenMediaDetail: (String) -> Unit,
+    onOpenVaultSettings: () -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is SearchEffect.NavigateToMediaDetail -> onOpenMediaDetail(effect.mediaId)
-                is SearchEffect.LaunchAniListCustomTabs -> {
-                    viewModel.launchCustomTabsAuth(context, effect.clientId)
-                }
-                is SearchEffect.ShowMessage -> {
-                    snackbarHostState.showSnackbar(effect.message)
-                }
+                is SearchEffect.NavigateToVaultSettings -> onOpenVaultSettings()
+                is SearchEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
             }
         }
     }
@@ -114,360 +106,256 @@ fun SearchScreen(
     onIntent: (SearchIntent) -> Unit,
 ) {
     val haptics = LocalTriackHaptics.current
+    val palette = TriackThemeTokens.palette
     var searchFocused by remember { mutableStateOf(false) }
-    val hasAnyCredentials = uiState.credentials.hasTmdbKey ||
-        uiState.credentials.hasAniListToken ||
-        uiState.credentials.hasMetronCredentials
 
     Scaffold(
-        containerColor = TriackColors.VoidCanvas,
+        containerColor = palette.canvas,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Box(
                     modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 96.dp)
+                        .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
                         .clip(TriackShapes.CardShape)
-                        .background(TriackColors.InteractiveCard)
-                        .hairlineBorder(shape = TriackShapes.CardShape, color = TriackColors.Hairline)
+                        .background(palette.elevated)
+                        .hairlineBorder(shape = TriackShapes.CardShape, color = palette.border)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
                         text = data.visuals.message,
                         style = TriackTypography.CardTitleCompact,
-                        color = TriackColors.ObsidianPearl,
+                        color = palette.textPrimary,
                     )
                 }
             }
         },
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                contentPadding = PaddingValues(bottom = 124.dp),
-            ) {
-                item(key = "search_header", contentType = "search_header") {
-                    Column(
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.canvas)
+                .imePadding(),
+            contentPadding = PaddingValues(bottom = 120.dp),
+        ) {
+            item(key = "search_header", contentType = "search_header") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(
+                        text = "Search",
+                        style = TriackTypography.HeroTitle,
+                        color = palette.textPrimary,
+                    )
+
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clip(TriackShapes.CardShape)
+                            .background(palette.card)
+                            .hairlineBorder(
+                                shape = TriackShapes.CardShape,
+                                color = if (searchFocused || uiState.query.isNotBlank()) {
+                                    palette.textPrimary.copy(alpha = 0.28f)
+                                } else {
+                                    palette.border
+                                },
+                            )
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = if (searchFocused) palette.textPrimary else palette.textSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (uiState.query.isEmpty()) {
                                 Text(
-                                    text = "Discover",
-                                    style = TriackTypography.HeroTitle,
-                                )
-                                Text(
-                                    text = "AniList, TMDB, and Metron catalogs",
-                                    style = TriackTypography.BodyCompact,
+                                    text = "Search movies, series, anime, manga, comics, books…",
+                                    style = TriackTypography.Body,
+                                    color = palette.textTertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            BasicTextField(
+                                value = uiState.query,
+                                onValueChange = { onIntent(SearchIntent.QueryChanged(it)) },
+                                singleLine = true,
+                                textStyle = TriackTypography.CardTitle.copy(color = palette.textPrimary),
+                                cursorBrush = SolidColor(palette.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = { onIntent(SearchIntent.SubmitSearch) },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { searchFocused = it.isFocused },
+                            )
+                        }
+                        if (uiState.query.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    haptics.tick()
+                                    onIntent(SearchIntent.ClearQuery)
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear search",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SearchMediaCategory.entries.forEach { category ->
+                            MediaCategoryFilterChip(
+                                label = category.label,
+                                selected = uiState.selectedCategory == category,
+                                onClick = {
+                                    haptics.tick()
+                                    onIntent(SearchIntent.SelectCategory(category))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (uiState.isSearching) {
+                items(
+                    count = 4,
+                    key = { "shimmer_$it" },
+                    contentType = { "shimmer_skeleton" },
+                ) {
+                    ShimmerSkeletonCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 5.dp)
+                            .height(92.dp),
+                    )
+                }
+            } else if (uiState.missingCategoryPrompt != null) {
+                item(key = "missing_key_card", contentType = "missing_key_card") {
+                    val prompt = uiState.missingCategoryPrompt
+                    TonalPanel(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        cornerRadius = TriackShapes.HeroCorner,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Text(
+                                text = prompt.message,
+                                style = TriackTypography.Body,
+                                color = palette.textPrimary,
+                            )
                             val vaultInteraction = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .triackPressScale(vaultInteraction)
                                     .clip(TriackShapes.PillShape)
-                                    .background(TriackColors.ElevatedSurface)
-                                    .hairlineBorder(
-                                        shape = TriackShapes.PillShape,
-                                        color = TriackColors.Hairline,
-                                    )
+                                    .background(palette.activePillBg)
                                     .clickable(
                                         interactionSource = vaultInteraction,
                                         indication = LocalIndication.current,
                                         role = Role.Button,
-                                        onClickLabel = "Open API Key Vault",
                                     ) {
                                         haptics.tick()
-                                        onIntent(SearchIntent.OpenVaultSheet)
+                                        onIntent(SearchIntent.OpenVaultSettings)
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    if (hasAnyCredentials) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(TriackColors.JadeMint),
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Key,
-                                            contentDescription = null,
-                                            tint = TriackColors.MutedTitanium,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = "Vault",
-                                        style = TriackTypography.ChipLabel,
-                                        color = TriackColors.ObsidianPearl,
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 52.dp)
-                                .clip(TriackShapes.CardShape)
-                                .background(TriackColors.ElevatedSurface)
-                                .hairlineBorder(
-                                    shape = TriackShapes.CardShape,
-                                    color = if (searchFocused || uiState.query.isNotBlank()) {
-                                        TriackColors.SilverMist.copy(alpha = 0.45f)
-                                    } else {
-                                        TriackColors.Hairline
-                                    },
-                                )
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = if (searchFocused) TriackColors.ObsidianPearl else TriackColors.MutedTitanium,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (uiState.query.isEmpty()) {
-                                    Text(
-                                        text = "Search films, series, manga, or comics…",
-                                        style = TriackTypography.Body,
-                                        color = TriackColors.SubtleGraphite,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = uiState.query,
-                                    onValueChange = { onIntent(SearchIntent.QueryChanged(it)) },
-                                    singleLine = true,
-                                    textStyle = TriackTypography.CardTitle.copy(color = TriackColors.ObsidianPearl),
-                                    cursorBrush = SolidColor(TriackColors.ChampagneAmber),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(
-                                        onSearch = { onIntent(SearchIntent.SubmitSearch) },
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .onFocusChanged { searchFocused = it.isFocused },
-                                )
-                            }
-                            if (uiState.query.isNotEmpty()) {
-                                IconButton(
-                                    onClick = {
-                                        haptics.tick()
-                                        onIntent(SearchIntent.ClearQuery)
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear search",
-                                        tint = TriackColors.MutedTitanium,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SourceFilterChip(
-                                label = "All Sources",
-                                selected = uiState.selectedSourceFilter == null,
-                                onClick = {
-                                    haptics.tick()
-                                    onIntent(SearchIntent.SelectSourceFilter(null))
-                                },
-                            )
-                            listOf(
-                                MediaSource.ANILIST,
-                                MediaSource.TMDB,
-                                MediaSource.METRON,
-                            ).forEach { source ->
-                                SourceFilterChip(
-                                    label = source.displayName,
-                                    selected = uiState.selectedSourceFilter == source,
-                                    onClick = {
-                                        haptics.tick()
-                                        onIntent(SearchIntent.SelectSourceFilter(source))
-                                    },
+                                Text(
+                                    text = prompt.actionLabel,
+                                    style = TriackTypography.ButtonLabel,
+                                    color = palette.activePillContent,
                                 )
                             }
                         }
                     }
                 }
-
-                if (uiState.isSearching) {
-                    items(
-                        count = 3,
-                        key = { "shimmer_$it" },
-                        contentType = { "shimmer_skeleton" },
+            } else if (uiState.query.trim().length < 2) {
+                item(key = "search_idle_hint", contentType = "idle_hint") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ShimmerSkeletonCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 5.dp)
-                                .height(92.dp),
+                        Text(
+                            text = "Find anything to track",
+                            style = TriackTypography.SectionTitle,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "Type at least 2 characters to search movies, series, anime, manga, books, and comics.",
+                            style = TriackTypography.Body,
+                            color = palette.textSecondary,
                         )
                     }
-                } else if (uiState.query.trim().length < 2) {
-                    item(key = "search_idle_hint", contentType = "idle_hint") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = "Search across your catalogs",
-                                style = TriackTypography.SectionTitle,
-                            )
-                            Text(
-                                text = "Type at least 2 characters to query AniList immediately, or connect TMDB and Metron keys in Vault. Searches cache offline for 24 hours.",
-                                style = TriackTypography.Body,
-                            )
-                        }
-                    }
-                } else {
-                    uiState.visibleSections.forEach { section ->
-                        item(
-                            key = "section_hdr_${section.source.name}",
-                            contentType = "section_header",
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = section.title,
-                                    style = TriackTypography.CardTitle,
-                                    color = TriackColors.ObsidianPearl,
-                                )
-                                if (section.status == SourceStatusState.FROM_CACHE) {
-                                    Text(
-                                        text = "Cached",
-                                        style = TriackTypography.NumericMeta,
-                                        color = TriackColors.JadeMint,
-                                    )
-                                }
-                            }
-                        }
-
-                        if (section.status == SourceStatusState.MISSING_CREDENTIALS ||
-                            section.status == SourceStatusState.ERROR
-                        ) {
-                            item(
-                                key = "section_notice_${section.source.name}",
-                                contentType = "section_notice",
-                            ) {
-                                TonalPanel(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                                    cornerRadius = TriackShapes.CardCorner,
-                                    containerColor = TriackColors.ElevatedSurface,
-                                    borderColor = TriackColors.Hairline,
-                                    onClick = if (section.status == SourceStatusState.MISSING_CREDENTIALS) {
-                                        { onIntent(SearchIntent.OpenVaultSheet) }
-                                    } else {
-                                        null
-                                    },
-                                ) {
-                                    Text(
-                                        text = section.message ?: "Source unavailable",
-                                        style = TriackTypography.BodyCompact,
-                                        color = if (section.status == SourceStatusState.ERROR) {
-                                            TriackColors.CrimsonRuby
-                                        } else {
-                                            TriackColors.MutedTitanium
-                                        },
-                                        modifier = Modifier.padding(16.dp),
-                                    )
-                                }
-                            }
-                        } else if (section.results.isEmpty()) {
-                            item(
-                                key = "section_empty_${section.source.name}",
-                                contentType = "section_empty",
-                            ) {
-                                Text(
-                                    text = "No matches found in ${section.source.displayName}.",
-                                    style = TriackTypography.Body,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                                )
-                            }
-                        } else {
-                            val totalResults = section.results.size
-                            itemsIndexed(
-                                items = section.results,
-                                key = { _, item -> "search_${item.id}" },
-                                contentType = { _, _ -> "search_result" },
-                            ) { index, result ->
-                                SearchResultGroupedRow(
-                                    result = result,
-                                    alreadyInLibrary = result.id in uiState.importedMediaIds,
-                                    isFirst = index == 0,
-                                    isLast = index == totalResults - 1,
-                                    onClick = { onIntent(SearchIntent.ImportAndOpenMedia(result)) },
-                                )
-                            }
-                        }
-                    }
                 }
-            }
-
-            if (uiState.isVaultSheetOpen) {
-                ApiVaultBottomSheet(
-                    credentials = uiState.credentials,
-                    aniListAuthState = uiState.aniListAuthState,
-                    onDismiss = { onIntent(SearchIntent.CloseVaultSheet) },
-                    onSaveTmdbKey = { onIntent(SearchIntent.SaveTmdbKey(it)) },
-                    onSaveMetronCredentials = { u, p -> onIntent(SearchIntent.SaveMetronCredentials(u, p)) },
-                    onLaunchAniListOAuth = { clientId -> onIntent(SearchIntent.LaunchAniListOAuth(clientId)) },
-                    onValidateManualToken = { token -> onIntent(SearchIntent.ValidateManualAniListToken(token)) },
-                    onDisconnectAniList = { onIntent(SearchIntent.DisconnectAniList) },
-                    onClearVault = { onIntent(SearchIntent.ClearVaultKeys) },
-                )
+            } else if (uiState.visibleResults.isEmpty()) {
+                item(key = "search_no_results", contentType = "empty_results") {
+                    Text(
+                        text = "No matching titles found for \"${uiState.query.trim()}\".",
+                        style = TriackTypography.Body,
+                        color = palette.textSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    )
+                }
+            } else {
+                val totalCount = uiState.visibleResults.size
+                itemsIndexed(
+                    items = uiState.visibleResults,
+                    key = { _, item -> "search_${item.id}" },
+                    contentType = { _, _ -> "search_result" },
+                ) { index, result ->
+                    UnifiedSearchResultRow(
+                        result = result,
+                        alreadyInLibrary = result.id in uiState.importedMediaIds,
+                        isFirst = index == 0,
+                        isLast = index == totalCount - 1,
+                        onClick = { onIntent(SearchIntent.ImportAndOpenMedia(result)) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SearchResultGroupedRow(
+private fun UnifiedSearchResultRow(
     result: UnifiedSearchResult,
     alreadyInLibrary: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val groupShape = remember(isFirst, isLast) {
         when {
             isFirst && isLast -> RoundedCornerShape(TriackShapes.CardCorner)
@@ -477,13 +365,17 @@ private fun SearchResultGroupedRow(
         }
     }
     val interaction = remember { MutableInteractionSource() }
+    val subtitle = remember(result) { MediaNormalizer.formatSearchSubtitle(result) }
+    val sanitizedCreator = remember(result.creatorOrStudio) {
+        MediaNormalizer.sanitizeCreator(result.creatorOrStudio)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .clip(groupShape)
-            .background(TriackColors.ElevatedSurface)
+            .background(palette.card)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -504,7 +396,7 @@ private fun SearchResultGroupedRow(
                 mediaType = result.mediaType,
                 posterUrl = result.posterUrl,
                 releaseYear = result.releaseYear,
-                creatorOrStudio = result.creatorOrStudio,
+                creatorOrStudio = sanitizedCreator,
                 compactFallback = true,
                 cornerRadius = TriackShapes.PosterCorner,
                 modifier = Modifier
@@ -519,25 +411,22 @@ private fun SearchResultGroupedRow(
                 Text(
                     text = result.title,
                     style = TriackTypography.CardTitle,
+                    color = palette.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = listOfNotNull(
-                        result.mediaType.displayName,
-                        result.releaseYear?.toString(),
-                        result.totalUnits?.let { "$it ${result.mediaType.unitPlural}" },
-                    ).joinToString(" · "),
+                    text = subtitle,
                     style = TriackTypography.NumericMeta.tabular,
-                    color = TriackColors.MutedTitanium,
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                result.creatorOrStudio?.let { studio ->
+                if (!sanitizedCreator.isNullOrBlank()) {
                     Text(
-                        text = studio,
+                        text = sanitizedCreator,
                         style = TriackTypography.NumericMeta,
-                        color = TriackColors.SubtleGraphite,
+                        color = palette.textTertiary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -549,7 +438,7 @@ private fun SearchResultGroupedRow(
                     .defaultMinSize(minHeight = 36.dp)
                     .clip(TriackShapes.PillShape)
                     .background(
-                        if (alreadyInLibrary) TriackColors.InteractiveCard else TriackColors.ActionIvory,
+                        if (alreadyInLibrary) palette.elevated else palette.activePillBg,
                     )
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
@@ -561,13 +450,13 @@ private fun SearchResultGroupedRow(
                     Icon(
                         imageVector = if (alreadyInLibrary) Icons.Rounded.Check else Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = if (alreadyInLibrary) TriackColors.JadeMint else TriackColors.VoidCanvas,
+                        tint = if (alreadyInLibrary) TriackColors.JadeMint else palette.activePillContent,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = if (alreadyInLibrary) "Open" else "Track",
+                        text = if (alreadyInLibrary) "In Library" else "Track",
                         style = TriackTypography.ChipLabel,
-                        color = if (alreadyInLibrary) TriackColors.ObsidianPearl else TriackColors.VoidCanvas,
+                        color = if (alreadyInLibrary) palette.textPrimary else palette.activePillContent,
                     )
                 }
             }
@@ -576,18 +465,19 @@ private fun SearchResultGroupedRow(
         if (!isLast) {
             TriackHairlineDivider(
                 modifier = Modifier.padding(start = 76.dp, end = 14.dp),
-                color = TriackColors.HairlineSubtle,
+                color = palette.borderSubtle,
             )
         }
     }
 }
 
 @Composable
-private fun SourceFilterChip(
+private fun MediaCategoryFilterChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val shape = TriackShapes.PillShape
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -596,13 +486,13 @@ private fun SourceFilterChip(
             .triackPressScale(interaction)
             .clip(shape)
             .background(
-                if (selected) TriackColors.ActionIvory else TriackColors.ElevatedSurface,
+                if (selected) palette.activePillBg else palette.card,
             )
             .let { mod ->
                 if (selected) {
                     mod
                 } else {
-                    mod.hairlineBorder(shape = shape, color = TriackColors.Hairline)
+                    mod.hairlineBorder(shape = shape, color = palette.border)
                 }
             }
             .clickable(
@@ -617,7 +507,7 @@ private fun SourceFilterChip(
         Text(
             text = label,
             style = TriackTypography.ChipLabel,
-            color = if (selected) TriackColors.VoidCanvas else TriackColors.MutedTitanium,
+            color = if (selected) palette.activePillContent else palette.textSecondary,
         )
     }
 }
