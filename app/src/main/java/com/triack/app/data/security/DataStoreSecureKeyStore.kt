@@ -134,6 +134,10 @@ class DataStoreSecureKeyStore @Inject constructor(
             metronUsername = decryptKey(VaultKey.METRON_USERNAME),
             metronPassword = decryptKey(VaultKey.METRON_PASSWORD),
             googleBooksApiKey = decryptKey(VaultKey.GOOGLE_BOOKS_API_KEY),
+            googleAccessToken = decryptKey(VaultKey.GOOGLE_OAUTH_ACCESS_TOKEN),
+            googleRefreshToken = decryptKey(VaultKey.GOOGLE_OAUTH_REFRESH_TOKEN),
+            googleExpiresAtEpochMillis = decryptKey(VaultKey.GOOGLE_OAUTH_EXPIRES_AT)?.toLongOrNull(),
+            googleClientIdOverride = decryptKey(VaultKey.GOOGLE_OAUTH_CLIENT_ID),
             isLoaded = true,
         )
     }
@@ -146,5 +150,9 @@ class DataStoreSecureKeyStore @Inject constructor(
             VaultKey.METRON_USERNAME -> snapshot.metronUsername
             VaultKey.METRON_PASSWORD -> snapshot.metronPassword
             VaultKey.GOOGLE_BOOKS_API_KEY -> snapshot.googleBooksApiKey
+            VaultKey.GOOGLE_OAUTH_ACCESS_TOKEN -> snapshot.googleAccessToken
+            VaultKey.GOOGLE_OAUTH_REFRESH_TOKEN -> snapshot.googleRefreshToken
+            VaultKey.GOOGLE_OAUTH_EXPIRES_AT -> snapshot.googleExpiresAtEpochMillis?.toString()
+            VaultKey.GOOGLE_OAUTH_CLIENT_ID -> snapshot.googleClientIdOverride
         }
 }

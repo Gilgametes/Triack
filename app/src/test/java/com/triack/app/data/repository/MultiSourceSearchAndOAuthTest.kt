@@ -482,6 +482,10 @@ class MultiSourceSearchAndOAuthTest {
                 VaultKey.METRON_USERNAME -> state.value.metronUsername
                 VaultKey.METRON_PASSWORD -> state.value.metronPassword
                 VaultKey.GOOGLE_BOOKS_API_KEY -> state.value.googleBooksApiKey
+                VaultKey.GOOGLE_OAUTH_ACCESS_TOKEN -> state.value.googleAccessToken
+                VaultKey.GOOGLE_OAUTH_REFRESH_TOKEN -> state.value.googleRefreshToken
+                VaultKey.GOOGLE_OAUTH_EXPIRES_AT -> state.value.googleExpiresAtEpochMillis?.toString()
+                VaultKey.GOOGLE_OAUTH_CLIENT_ID -> state.value.googleClientIdOverride
             }
 
         override suspend fun saveCredential(key: VaultKey, value: String) {
@@ -492,6 +496,10 @@ class MultiSourceSearchAndOAuthTest {
                 VaultKey.METRON_USERNAME -> state.value.copy(metronUsername = value)
                 VaultKey.METRON_PASSWORD -> state.value.copy(metronPassword = value)
                 VaultKey.GOOGLE_BOOKS_API_KEY -> state.value.copy(googleBooksApiKey = value)
+                VaultKey.GOOGLE_OAUTH_ACCESS_TOKEN -> state.value.copy(googleAccessToken = value)
+                VaultKey.GOOGLE_OAUTH_REFRESH_TOKEN -> state.value.copy(googleRefreshToken = value)
+                VaultKey.GOOGLE_OAUTH_EXPIRES_AT -> state.value.copy(googleExpiresAtEpochMillis = value.toLongOrNull())
+                VaultKey.GOOGLE_OAUTH_CLIENT_ID -> state.value.copy(googleClientIdOverride = value)
             }
         }
 

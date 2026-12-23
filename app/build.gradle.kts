@@ -22,6 +22,33 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        val localPropsFile = rootProject.file("local.properties")
+        val localGoogleClientId = if (localPropsFile.exists()) {
+            localPropsFile.readLines()
+                .firstOrNull { it.trimStart().startsWith("GOOGLE_CLIENT_ID=") }
+                ?.substringAfter("=")
+                ?.trim()
+                .orEmpty()
+        } else {
+            ""
+        }
+        val resolvedGoogleClientId = (
+            providers.gradleProperty("GOOGLE_CLIENT_ID").orNull
+                ?: System.getenv("GOOGLE_CLIENT_ID")
+                ?: localGoogleClientId
+            ).trim()
+        val escapedGoogleClientId = resolvedGoogleClientId
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$escapedGoogleClientId\"")
+
+        val googleRedirectScheme = if (resolvedGoogleClientId.endsWith(".apps.googleusercontent.com")) {
+            "com.googleusercontent.apps." + resolvedGoogleClientId.removeSuffix(".apps.googleusercontent.com")
+        } else {
+            "triack-google-oauth"
+        }
+        manifestPlaceholders["googleRedirectScheme"] = googleRedirectScheme
     }
 
     buildTypes {

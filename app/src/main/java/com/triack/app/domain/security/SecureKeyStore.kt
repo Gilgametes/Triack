@@ -13,6 +13,10 @@ enum class VaultKey(
     METRON_USERNAME("vault_metron_username", "Metron Username"),
     METRON_PASSWORD("vault_metron_password", "Metron Password"),
     GOOGLE_BOOKS_API_KEY("vault_google_books_api_key", "Google Books API Key"),
+    GOOGLE_OAUTH_ACCESS_TOKEN("vault_google_oauth_access_token", "Google OAuth Access Token"),
+    GOOGLE_OAUTH_REFRESH_TOKEN("vault_google_oauth_refresh_token", "Google OAuth Refresh Token"),
+    GOOGLE_OAUTH_EXPIRES_AT("vault_google_oauth_expires_at", "Google OAuth Expiry"),
+    GOOGLE_OAUTH_CLIENT_ID("vault_google_oauth_client_id", "Google OAuth Client ID"),
     ;
 }
 
@@ -24,6 +28,10 @@ data class ApiCredentialsSnapshot(
     val metronUsername: String? = null,
     val metronPassword: String? = null,
     val googleBooksApiKey: String? = null,
+    val googleAccessToken: String? = null,
+    val googleRefreshToken: String? = null,
+    val googleExpiresAtEpochMillis: Long? = null,
+    val googleClientIdOverride: String? = null,
     val isLoaded: Boolean = false,
 ) {
     val hasTmdbKey: Boolean
@@ -41,6 +49,9 @@ data class ApiCredentialsSnapshot(
     val hasGoogleBooksKey: Boolean
         get() = !googleBooksApiKey.isNullOrBlank()
 
+    val hasGoogleDriveAuth: Boolean
+        get() = !googleAccessToken.isNullOrBlank() || !googleRefreshToken.isNullOrBlank()
+
     override fun toString(): String =
         "ApiCredentialsSnapshot(" +
             "hasTmdbKey=$hasTmdbKey, " +
@@ -48,6 +59,7 @@ data class ApiCredentialsSnapshot(
             "hasAniListClientId=$hasAniListClientId, " +
             "hasMetronCredentials=$hasMetronCredentials, " +
             "hasGoogleBooksKey=$hasGoogleBooksKey, " +
+            "hasGoogleDriveAuth=$hasGoogleDriveAuth, " +
             "isLoaded=$isLoaded)"
 }
 
