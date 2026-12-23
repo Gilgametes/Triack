@@ -179,7 +179,7 @@ class ComposeScreensTest {
     }
 
     @Test
-    fun `DashboardScreen renders Bento metrics, Donut chart, and Obsidian heatmap`() {
+    fun `DashboardScreen renders Profile hero, Favorite 4, Yearly Goal, 2x2 Doto Bento, Genre stacked bar, and Heatmap`() {
         val snapshot = DashboardSnapshot(
             currentStreakDays = 7,
             totalHoursConsumed = 18.5f,
@@ -198,30 +198,36 @@ class ComposeScreensTest {
                 HeatmapDayCell("2026-12-21", 0, 0, 3, 72, HeatmapIntensity.HIGH),
             ),
             genreSlices = persistentListOf(
-                GenreSliceUi(0, "Sci-Fi", 2, 20, 600, 0.6f, 0xFFE8C57BL),
+                GenreSliceUi(0, "Sci-Fi", 2, 20, 600, 0.6f, 0xFFD9F93BL),
                 GenreSliceUi(1, "Drama", 2, 12, 400, 0.4f, 0xFFB7BEC9L),
             ),
         )
 
         composeRule.setContent {
-            TriackTheme {
+            TriackTheme(darkTheme = false) {
                 DashboardScreen(
                     uiState = DashboardUiState(
                         isLoading = false,
                         snapshot = snapshot,
+                        completedThisYear = 14,
                     ),
                     onIntent = { _: DashboardIntent -> },
                 )
             }
         }
 
-        composeRule.onNodeWithText("Pulse").assertIsDisplayed()
+        composeRule.onNodeWithText("Profile").assertIsDisplayed()
+        composeRule.onNodeWithText("Favorite 4").assertIsDisplayed()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Yearly Goal"))
+        composeRule.onNodeWithText("14 / 50").assertIsDisplayed()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("18.5h"))
         composeRule.onNodeWithText("18.5h").assertIsDisplayed()
-
+        composeRule.onNodeWithText("Pages & Chapters").assertIsDisplayed()
         composeRule.onAllNodes(hasScrollAction()).onFirst()
             .performScrollToNode(hasText("Genre Distribution"))
         composeRule.onNodeWithText("Genre Distribution").assertIsDisplayed()
-
         composeRule.onAllNodes(hasScrollAction()).onFirst()
             .performScrollToNode(hasText("Obsidian Heatmap"))
         composeRule.onNodeWithText("Obsidian Heatmap").assertIsDisplayed()
@@ -459,5 +465,45 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("Track by Chapters").assertIsDisplayed().performClick()
         assertEquals(com.triack.app.domain.model.BookTrackingUnit.CHAPTERS, switchedUnitMode)
         composeRule.onNodeWithText("Swipe to Mark Page 141").assertIsDisplayed()
+    }
+
+    @Test
+    fun `SettingsVaultScreen exposes Theme Switcher, Cloud Sync opt-in, Export JSON, and Test Key actions`() {
+        var chosenTheme: com.triack.app.domain.preferences.AppThemeMode? = null
+        var testedTmdb = false
+        var exportRequested = false
+
+        composeRule.setContent {
+            TriackTheme {
+                com.triack.app.presentation.settings.SettingsVaultScreen(
+                    uiState = com.triack.app.presentation.settings.SettingsVaultUiState(
+                        credentials = ApiCredentialsSnapshot(tmdbApiKey = "abc123", isLoaded = true),
+                        aniListAuthState = AniListAuthState.Disconnected,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onIntent = { intent ->
+                        when (intent) {
+                            is com.triack.app.presentation.settings.SettingsVaultIntent.SetThemeMode ->
+                                chosenTheme = intent.themeMode
+                            is com.triack.app.presentation.settings.SettingsVaultIntent.TestTmdbKey ->
+                                testedTmdb = true
+                            is com.triack.app.presentation.settings.SettingsVaultIntent.RequestExportJson ->
+                                exportRequested = true
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Light").assertIsDisplayed().performClick()
+        assertEquals(com.triack.app.domain.preferences.AppThemeMode.LIGHT, chosenTheme)
+
+        composeRule.onNodeWithText("Export JSON").performScrollTo().performClick()
+        assertTrue(exportRequested)
+
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Test Key")).onFirst().performScrollTo().performClick()
+        assertTrue(testedTmdb)
     }
 }

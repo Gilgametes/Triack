@@ -54,6 +54,7 @@ fun EditorialPosterPlate(
     progressColor: Color = TriackColors.ChampagneAmber,
     cornerRadius: Dp = TriackShapes.PosterCorner,
     compactFallback: Boolean = false,
+    showFallbackMetadata: Boolean = true,
     allowPaletteBitmapRead: Boolean = false,
     onBitmapReady: ((Bitmap) -> Unit)? = null,
 ) {
@@ -96,6 +97,7 @@ fun EditorialPosterPlate(
                 releaseYear = releaseYear,
                 creatorOrStudio = creatorOrStudio,
                 compact = compactFallback,
+                showMetadata = showFallbackMetadata,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -127,6 +129,7 @@ private fun ArchivalFolioCover(
     releaseYear: Int?,
     creatorOrStudio: String?,
     compact: Boolean,
+    showMetadata: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val monogram = remember(title) {
@@ -135,6 +138,19 @@ private fun ArchivalFolioCover(
             words.isEmpty() -> "T"
             words.size == 1 -> words[0].take(2).uppercase()
             else -> "${words[0].first()}${words[1].first()}".uppercase()
+        }
+    }
+    val compactTypeLabel = remember(mediaType) {
+        when (mediaType) {
+            MediaType.MOVIE -> "FILM"
+            MediaType.TV -> "TV"
+            MediaType.ANIME -> "ANIME"
+            MediaType.MANGA -> "MANGA"
+            MediaType.MANHWA -> "MANHWA"
+            MediaType.DONGHUA -> "DONGHUA"
+            MediaType.COMIC -> "COMIC"
+            MediaType.BOOK -> "BOOK"
+            MediaType.OTHER -> "MEDIA"
         }
     }
 
@@ -162,24 +178,39 @@ private fun ArchivalFolioCover(
                     )
                 }
             }
-            .padding(if (compact) 7.dp else 12.dp),
+            .padding(if (compact) 8.dp else 12.dp),
     ) {
-        if (compact) {
+        if (!showMetadata) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = monogram,
+                    style = TriackTypography.EditorialPlateTitle.copy(
+                        fontSize = 44.sp,
+                        lineHeight = 48.sp,
+                    ),
+                    color = TriackColors.ObsidianPearl.copy(alpha = 0.14f),
+                    maxLines = 1,
+                )
+            }
+        } else if (compact) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = mediaType.displayName.take(3).uppercase(),
+                    text = compactTypeLabel,
                     style = TriackTypography.NumericMeta.copy(fontSize = 9.sp, letterSpacing = 0.5.sp),
-                    color = TriackColors.SubtleGraphite,
+                    color = TriackColors.MutedTitanium,
                     maxLines = 1,
                 )
                 Text(
                     text = monogram,
                     style = TriackTypography.EditorialPlateTitle.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 18.sp,
+                        lineHeight = 20.sp,
                     ),
                     color = TriackColors.ObsidianPearl,
                     maxLines = 1,
@@ -204,18 +235,12 @@ private fun ArchivalFolioCover(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .width(18.dp)
-                            .height(1.dp)
-                            .background(TriackColors.ObsidianPearl.copy(alpha = 0.4f)),
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = monogram,
                         style = TriackTypography.EditorialPlateTitle.copy(
-                            fontSize = 28.sp,
-                            lineHeight = 32.sp,
+                            fontSize = 26.sp,
+                            lineHeight = 30.sp,
                         ),
                         color = TriackColors.ObsidianPearl,
                         maxLines = 1,
@@ -224,7 +249,7 @@ private fun ArchivalFolioCover(
                         Text(
                             text = creatorOrStudio,
                             style = TriackTypography.NumericMeta.copy(fontSize = 11.sp),
-                            color = TriackColors.SubtleGraphite,
+                            color = TriackColors.MutedTitanium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

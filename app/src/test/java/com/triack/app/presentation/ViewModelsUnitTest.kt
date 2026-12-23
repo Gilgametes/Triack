@@ -33,6 +33,9 @@ import com.triack.app.domain.repository.UnifiedSearchRepository
 import com.triack.app.domain.security.ApiCredentialsSnapshot
 import com.triack.app.domain.security.SecureKeyStore
 import com.triack.app.domain.security.VaultKey
+import com.triack.app.domain.sync.CloudSyncRepository
+import com.triack.app.domain.sync.CloudSyncStatus
+import com.triack.app.domain.sync.GoogleAuthLaunchResult
 import com.triack.app.domain.usecase.TrackMediaUseCase
 import com.triack.app.presentation.dashboard.DashboardIntent
 import com.triack.app.presentation.dashboard.DashboardViewModel
@@ -146,9 +149,10 @@ class ViewModelsUnitTest {
         }
 
     @Test
-    fun `DashboardViewModel toggles genre selection and invokes showcase seed`() =
+    fun `DashboardViewModel manages Profile customization, Favorite 4 cap, Yearly Goal, and showcase seed`() =
         runTest(dispatcherRule.dispatcher) {
             val repo = InMemoryTrackingRepository()
+            val prefsStore = InMemoryUserPreferencesStore()
             val analyticsRepo = object : DashboardAnalyticsRepository {
                 override fun observeDashboardSnapshot(): Flow<DashboardSnapshot> =
                     flowOf(DashboardSnapshot(currentStreakDays = 4, totalHoursConsumed = 6.5f))
@@ -156,6 +160,9 @@ class ViewModelsUnitTest {
             val vm = DashboardViewModel(
                 analyticsRepository = analyticsRepo,
                 mediaTrackingRepository = repo,
+                userPreferencesStore = prefsStore,
+                cloudSyncRepository = FakeCloudSyncRepository(),
+                defaultDispatcher = dispatcherRule.dispatcher,
             )
 
             advanceUntilIdle()
@@ -165,6 +172,15 @@ class ViewModelsUnitTest {
             assertEquals(1, vm.uiState.value.selectedGenreIndex)
             vm.onIntent(DashboardIntent.SelectGenreSlice(1))
             assertEquals(null, vm.uiState.value.selectedGenreIndex)
+
+            vm.onIntent(DashboardIntent.SaveProfile("Sam", "samreads", "Loves sci-fi", null))
+            vm.onIntent(DashboardIntent.SaveYearlyGoal(75))
+            vm.onIntent(DashboardIntent.ToggleFavoriteMedia("manga_1"))
+            advanceUntilIdle()
+            assertEquals("Sam", vm.uiState.value.preferences.displayName)
+            assertEquals("@samreads", vm.uiState.value.preferences.handle)
+            assertEquals(75, vm.uiState.value.preferences.yearlyGoalTarget)
+            assertEquals(1, vm.uiState.value.favoriteBundles.size)
 
             vm.onIntent(DashboardIntent.LoadShowcaseData)
             advanceUntilIdle()
@@ -379,11 +395,18 @@ class ViewModelsUnitTest {
             bio: String,
             avatarUrl: String?,
         ) {
+            val normalizedHandle = handle.trim().let { h ->
+                when {
+                    h.isEmpty() -> "@triack"
+                    h.startsWith("@") -> h
+                    else -> "@$h"
+                }
+            }
             state.value = state.value.copy(
-                displayName = displayName,
-                handle = handle,
-                bio = bio,
-                avatarUrl = avatarUrl,
+                displayName = displayName.trim().ifEmpty { "Reader" },
+                handle = normalizedHandle,
+                bio = bio.trim(),
+                avatarUrl = avatarUrl?.trim()?.takeIf { it.isNotEmpty() },
             )
         }
 
@@ -701,4 +724,28 @@ class ViewModelsUnitTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    private class FakeCloudSyncRepository : CloudSyncRepository {
+        private val status = MutableStateFlow<CloudSyncStatus>(CloudSyncStatus.LocalOnly)
+        override val syncStatusFlow: StateFlow<CloudSyncStatus> = status
+
+        override fun resolveConfiguredGoogleClientId(): String = ""
+
+        override suspend fun launchGoogleSignIn(context: android.content.Context): GoogleAuthLaunchResult =
+            GoogleAuthLaunchResult.MissingClientId
+
+        override suspend fun handleGoogleAuthCallbackUri(uri: android.net.Uri): Result<CloudSyncStatus.Synced> =
+            Result.success(CloudSyncStatus.Synced(1000L))
+
+        override suspend fun syncNow(): Result<CloudSyncStatus.Synced> =
+            Result.success(CloudSyncStatus.Synced(1000L))
+
+        override suspend fun signOutGoogle() {
+            status.value = CloudSyncStatus.LocalOnly
+        }
+
+        override suspend fun exportBackupJson(includeApiKeys: Boolean): String = "{}"
+
+        override suspend fun importBackupJson(rawJson: String): Result<Int> = Result.success(0)
+    }
 }

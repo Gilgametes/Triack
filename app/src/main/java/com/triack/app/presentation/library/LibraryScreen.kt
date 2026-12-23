@@ -966,32 +966,52 @@ private fun LibraryGridPosterTile(
             ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
+        EditorialPosterPlate(
+            title = bundle.media.title,
+            mediaType = bundle.media.mediaType,
+            posterUrl = bundle.media.posterUrl,
+            releaseYear = bundle.media.releaseYear,
+            creatorOrStudio = bundle.media.creatorOrStudio,
+            progressFraction = bundle.progressFraction,
+            progressColor = palette.accent,
+            cornerRadius = TriackShapes.PosterCorner,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            EditorialPosterPlate(
-                title = bundle.media.title,
-                mediaType = bundle.media.mediaType,
-                posterUrl = bundle.media.posterUrl,
-                releaseYear = bundle.media.releaseYear,
-                creatorOrStudio = bundle.media.creatorOrStudio,
-                progressFraction = bundle.progressFraction,
-                progressColor = palette.accent,
-                cornerRadius = TriackShapes.PosterCorner,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = bundle.media.title,
+                    style = TriackTypography.CardTitleCompact,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = MediaNormalizer.formatProgressLine(bundle),
+                    style = TriackTypography.NumericMeta,
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
             val moreInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(28.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .background(Color(0xBF0B0B0D))
-                    .hairlineBorder(shape = CircleShape, color = Color.White.copy(alpha = 0.16f))
+                    .background(palette.elevated)
+                    .hairlineBorder(shape = CircleShape, color = palette.border)
                     .clickable(
                         interactionSource = moreInteraction,
                         indication = LocalIndication.current,
@@ -1004,27 +1024,10 @@ private fun LibraryGridPosterTile(
                 Icon(
                     imageVector = Icons.Rounded.MoreHoriz,
                     contentDescription = "Quick actions",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    tint = palette.textSecondary,
+                    modifier = Modifier.size(14.dp),
                 )
             }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = bundle.media.title,
-                style = TriackTypography.CardTitleCompact,
-                color = palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = MediaNormalizer.formatProgressLine(bundle),
-                style = TriackTypography.NumericMeta,
-                color = palette.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

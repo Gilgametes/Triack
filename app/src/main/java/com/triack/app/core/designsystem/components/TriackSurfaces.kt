@@ -166,13 +166,14 @@ fun GlassSurface(
 @Composable
 fun BottomNavFadeOverlay(
     modifier: Modifier = Modifier,
-    height: Dp = 128.dp,
+    height: Dp = 136.dp,
 ) {
     val canvas = TriackThemeTokens.palette.canvas
     val brush = remember(canvas) {
         Brush.verticalGradient(
             0f to Color.Transparent,
-            0.55f to canvas.copy(alpha = 0.80f),
+            0.35f to canvas.copy(alpha = 0.72f),
+            0.66f to canvas.copy(alpha = 0.96f),
             1f to canvas,
         )
     }

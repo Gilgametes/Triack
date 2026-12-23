@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -23,9 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,12 +33,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
+import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
 import com.triack.app.domain.model.HeatmapDayCell
 import com.triack.app.domain.model.HeatmapIntensity
+import com.triack.app.domain.model.MediaNormalizer
 import kotlinx.collections.immutable.ImmutableList
 
 @Immutable
@@ -59,6 +59,7 @@ fun ObsidianActivityHeatmapCard(
     onSelectCell: (HeatmapDayCell) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
     val density = LocalDensity.current
 
@@ -90,34 +91,34 @@ fun ObsidianActivityHeatmapCard(
         }
     }
 
-    val cellSizeDp = 19.dp
+    val cellSizeDp = 17.dp
     val spacingDp = 6.dp
     val cellPx = with(density) { cellSizeDp.toPx() }
     val spacingPx = with(density) { spacingDp.toPx() }
     val stridePx = cellPx + spacingPx
-    val cornerRadius = remember(density) {
-        val r = with(density) { 4.dp.toPx() }
-        CornerRadius(r, r)
-    }
-    val cellSize = remember(cellPx) { Size(cellPx, cellPx) }
-    val selectionStroke = remember(density) { Stroke(width = with(density) { 1.4.dp.toPx() }) }
-    val canvasWidthDp = remember(prepared.columnCount) {
-        (cellSizeDp * prepared.columnCount) + (spacingDp * (prepared.columnCount - 1).coerceAtLeast(0))
-    }
-    val canvasHeightDp = remember {
-        (cellSizeDp * 7) + (spacingDp * 6)
+    val canvasWidthDp = cellSizeDp * prepared.columnCount + spacingDp * (prepared.columnCount - 1)
+    val canvasHeightDp = cellSizeDp * prepared.rowCount + spacingDp * (prepared.rowCount - 1)
+
+    val levelColors = remember(palette) {
+        mapOf(
+            HeatmapIntensity.NONE to palette.elevated,
+            HeatmapIntensity.LOW to palette.accent.copy(alpha = 0.25f),
+            HeatmapIntensity.MEDIUM to palette.accent.copy(alpha = 0.50f),
+            HeatmapIntensity.HIGH to palette.accent.copy(alpha = 0.78f),
+            HeatmapIntensity.PEAK to palette.accent,
+        )
     }
 
     TonalPanel(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = TriackShapes.HeroCorner,
-        containerColor = TriackColors.ElevatedSurface,
-        borderColor = TriackColors.Hairline,
+        containerColor = palette.card,
+        borderColor = palette.border,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
@@ -128,86 +129,81 @@ fun ObsidianActivityHeatmapCard(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "Obsidian Heatmap",
-                        style = TriackTypography.SectionTitle,
+                        style = TriackTypography.CardTitle,
+                        color = palette.textPrimary,
                     )
                     Text(
-                        text = "${prepared.activeDayCount} active days in last 90 days",
-                        style = TriackTypography.NumericMeta.tabular,
-                        color = TriackColors.SubtleGraphite,
+                        text = selectedCell?.let { cell ->
+                            "${cell.dateString} · ${cell.totalUnits} logged · ${cell.totalMinutes}m"
+                        } ?: "90-day cadence matrix",
+                        style = TriackTypography.NumericMeta,
+                        color = if (selectedCell != null) palette.accent else palette.textSecondary,
                     )
                 }
 
-                selectedCell?.let { cell ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = cell.dateString,
-                            style = TriackTypography.NumericMeta.tabular,
-                            color = TriackColors.MutedTitanium,
-                        )
-                        Text(
-                            text = "${cell.totalUnits}u",
-                            style = TriackTypography.ChipLabel.tabular,
-                            color = TriackColors.ChampagneAmber,
-                        )
-                    }
-                }
+                Text(
+                    text = formatTabularText(
+                        "${MediaNormalizer.formatUnitCount(prepared.activeDayCount, "active day", "active days")}",
+                    ),
+                    style = TriackTypography.NumericMeta.tabular,
+                    color = palette.textSecondary,
+                )
             }
 
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Canvas(
                     modifier = Modifier
                         .width(canvasWidthDp)
                         .height(canvasHeightDp)
                         .semantics {
-                            contentDescription = "90-day activity heatmap with ${prepared.activeDayCount} active days"
+                            contentDescription = "90 day activity matrix. ${prepared.activeDayCount} active days."
                         }
-                        .pointerInput(prepared, stridePx, cellPx) {
+                        .pointerInput(prepared, stridePx) {
                             detectTapGestures { offset ->
-                                val col = (offset.x / stridePx).toInt()
-                                val row = (offset.y / stridePx).toInt()
-                                val inCellX = (offset.x - col * stridePx) <= cellPx + (spacingPx * 0.5f)
-                                val inCellY = (offset.y - row * stridePx) <= cellPx + (spacingPx * 0.5f)
-                                if (col in 0 until prepared.columnCount &&
-                                    row in 0 until prepared.rowCount &&
-                                    inCellX &&
-                                    inCellY
-                                ) {
-                                    val key = (col.toLong() shl 16) or (row.toLong() and 0xFFFFL)
-                                    val tappedCell = prepared.lookupByCoord[key]
-                                    if (tappedCell != null) {
-                                        haptics.tick()
-                                        onSelectCell(tappedCell)
-                                    }
+                                val col = (offset.x / stridePx).toInt().coerceIn(0, prepared.columnCount - 1)
+                                val row = (offset.y / stridePx).toInt().coerceIn(0, prepared.rowCount - 1)
+                                val coord = (col.toLong() shl 16) or (row.toLong() and 0xFFFFL)
+                                prepared.lookupByCoord[coord]?.let { hit ->
+                                    haptics.tick()
+                                    onSelectCell(hit)
                                 }
                             }
                         },
                 ) {
-                    val selectedDate = selectedCell?.dateString
-                    prepared.orderedCells.forEach { cell ->
-                        val topLeft = Offset(
-                            x = cell.weekColumn * stridePx,
-                            y = cell.dayOfWeekRow * stridePx,
+                    val radius = cellPx / 2f
+                    val borderStroke = Stroke(width = 1.dp.toPx())
+                    val ringStroke = Stroke(width = 1.5.dp.toPx())
+                    val borderColor = palette.border
+                    val ringColor = palette.textPrimary
+
+                    for (cell in prepared.orderedCells) {
+                        val cx = cell.weekColumn * stridePx + radius
+                        val cy = cell.dayOfWeekRow * stridePx + radius
+                        val color = levelColors[cell.intensity] ?: palette.elevated
+                        drawCircle(
+                            color = color,
+                            radius = radius,
+                            center = Offset(cx, cy),
                         )
-                        drawRoundRect(
-                            color = heatmapColorForIntensity(cell.intensity),
-                            topLeft = topLeft,
-                            size = cellSize,
-                            cornerRadius = cornerRadius,
-                        )
-                        if (selectedDate == cell.dateString) {
-                            drawRoundRect(
-                                color = TriackColors.ObsidianPearl,
-                                topLeft = topLeft,
-                                size = cellSize,
-                                cornerRadius = cornerRadius,
-                                style = selectionStroke,
+                        if (cell.intensity == HeatmapIntensity.NONE) {
+                            drawCircle(
+                                color = borderColor,
+                                radius = radius,
+                                center = Offset(cx, cy),
+                                style = borderStroke,
+                            )
+                        }
+                        if (selectedCell?.dateString == cell.dateString) {
+                            drawCircle(
+                                color = ringColor,
+                                radius = radius + 1.5.dp.toPx(),
+                                center = Offset(cx, cy),
+                                style = ringStroke,
                             )
                         }
                     }
@@ -220,42 +216,34 @@ fun ObsidianActivityHeatmapCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Idle",
+                    text = "Less",
                     style = TriackTypography.NumericMeta,
-                    color = TriackColors.SubtleGraphite,
+                    color = palette.textTertiary,
                 )
-                Spacer(modifier = Modifier.size(6.dp))
-                listOf(
-                    TriackColors.HeatmapIdle,
-                    TriackColors.HeatmapLow,
-                    TriackColors.HeatmapMedium,
-                    TriackColors.HeatmapHigh,
-                    TriackColors.HeatmapPeak,
-                ).forEach { swatch ->
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 2.dp)
-                            .size(10.dp)
-                            .clip(RoundedCornerShape(2.5.dp))
-                            .background(swatch),
-                    )
+                Spacer(modifier = Modifier.width(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        HeatmapIntensity.NONE,
+                        HeatmapIntensity.LOW,
+                        HeatmapIntensity.MEDIUM,
+                        HeatmapIntensity.HIGH,
+                        HeatmapIntensity.PEAK,
+                    ).forEach { intensity ->
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(levelColors[intensity] ?: Color.Transparent),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.size(6.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Peak",
+                    text = "More",
                     style = TriackTypography.NumericMeta,
-                    color = TriackColors.SubtleGraphite,
+                    color = palette.textTertiary,
                 )
             }
         }
     }
 }
-
-private fun heatmapColorForIntensity(intensity: HeatmapIntensity): Color =
-    when (intensity) {
-        HeatmapIntensity.NONE -> TriackColors.HeatmapIdle
-        HeatmapIntensity.LOW -> TriackColors.HeatmapLow
-        HeatmapIntensity.MEDIUM -> TriackColors.HeatmapMedium
-        HeatmapIntensity.HIGH -> TriackColors.HeatmapHigh
-        HeatmapIntensity.PEAK -> TriackColors.HeatmapPeak
-    }

@@ -763,6 +763,20 @@ fun MediaDetailScreen(
                         }
                     }
 
+                    // Protective top fade so scrolled checklists never collide with pinned circular controls
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color(0xF20A0A0C),
+                                    0.64f to Color(0xB80A0A0C),
+                                    1f to Color.Transparent,
+                                ),
+                            ),
+                    )
+
                     // Translucent top circular controls
                     Row(
                         modifier = Modifier
@@ -1747,7 +1761,7 @@ private fun FrostedCircleButton(
             modifier = Modifier
                 .size(38.dp)
                 .clip(CircleShape)
-                .background(Color(0xBD101014))
+                .background(Color(0xDE101015))
                 .hairlineBorder(
                     shape = CircleShape,
                     color = Color.White.copy(alpha = 0.16f),

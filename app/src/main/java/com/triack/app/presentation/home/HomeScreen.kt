@@ -475,7 +475,7 @@ private fun HeroCarouselCard(
     val shape = RoundedCornerShape(24.dp)
     val cardInteraction = remember { MutableInteractionSource() }
     val artworkModel = item.backdropUrl ?: item.posterUrl
-    var imageFailed = remember(artworkModel) { false }
+    val imageFailed = remember(artworkModel) { androidx.compose.runtime.mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -490,11 +490,12 @@ private fun HeroCarouselCard(
                 onClick = onOpenDetail,
             ),
     ) {
-        if (!artworkModel.isNullOrBlank() && !imageFailed) {
+        if (!artworkModel.isNullOrBlank() && !imageFailed.value) {
             AsyncImage(
                 model = artworkModel,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
+                onError = { imageFailed.value = true },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -502,8 +503,7 @@ private fun HeroCarouselCard(
                 title = item.title,
                 mediaType = item.mediaType,
                 posterUrl = null,
-                releaseYear = item.releaseYear,
-                creatorOrStudio = MediaNormalizer.sanitizeCreator(item.creatorOrStudio),
+                showFallbackMetadata = false,
                 modifier = Modifier.fillMaxSize(),
             )
         }

@@ -189,6 +189,9 @@ fun TriackNavRoot() {
                                 onOpenSettings = {
                                     navController.navigate(ROUTE_SETTINGS_VAULT)
                                 },
+                                onOpenMediaDetail = { mediaId ->
+                                    navController.navigate("detail/${Uri.encode(mediaId)}")
+                                },
                             )
                         }
                     }

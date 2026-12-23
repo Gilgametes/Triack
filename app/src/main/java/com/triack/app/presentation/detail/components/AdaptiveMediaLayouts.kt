@@ -93,20 +93,27 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = "Episode Checklist",
                         style = TriackTypography.SectionTitle,
                         color = Color.White,
+                        maxLines = 1,
                     )
                     Text(
                         text = if (markUpToModeEnabled) {
-                            "Tap an episode to mark all up to it"
+                            "Tap episode to fill up to it"
                         } else {
-                            "Tap to toggle individual episodes"
+                            "Tap to toggle episodes"
                         },
                         style = TriackTypography.NumericMeta,
                         color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
                     )
                 }
 
@@ -117,7 +124,7 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                     val upToInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 38.dp)
+                            .defaultMinSize(minHeight = 36.dp)
                             .clip(TriackShapes.PillShape)
                             .background(
                                 if (markUpToModeEnabled) TriackColors.SignatureVolt else Color.White.copy(alpha = 0.10f),
@@ -149,13 +156,15 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                             text = "Up To Here",
                             style = TriackTypography.NumericMeta,
                             color = if (markUpToModeEnabled) Color(0xFF0A0A0A) else Color.White,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
 
                     val editCountInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 38.dp)
+                            .defaultMinSize(minHeight = 36.dp)
                             .clip(TriackShapes.PillShape)
                             .background(Color.White.copy(alpha = 0.10f))
                             .hairlineBorder(
@@ -175,9 +184,11 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Edit Count",
+                            text = "Total",
                             style = TriackTypography.NumericMeta,
                             color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }

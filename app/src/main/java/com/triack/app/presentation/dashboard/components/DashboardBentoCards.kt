@@ -1,8 +1,6 @@
 package com.triack.app.presentation.dashboard.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,114 +9,47 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.triack.app.core.designsystem.components.RollingFormattedMetric
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.TonalPanel
-import com.triack.app.core.designsystem.components.TriackHairlineDivider
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
-import com.triack.app.core.designsystem.theme.tabular
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-fun HeroStreakBentoCard(
+fun StreakMetricBentoCard(
     streakDays: Int,
-    totalUnitsLogged: Long,
     modifier: Modifier = Modifier,
 ) {
-    val isActive = streakDays > 0
-    TonalPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = TriackShapes.HeroCorner,
-        containerColor = TriackColors.ElevatedSurface,
-        borderColor = TriackColors.Hairline,
+    val palette = TriackThemeTokens.palette
+    BentoStatTile(
+        label = "Current Streak",
+        icon = Icons.Rounded.LocalFireDepartment,
+        iconTint = if (streakDays > 0) palette.accent else palette.textTertiary,
+        subLabel = if (streakDays > 0) "Active daily streak" else "Log today to begin",
+        modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isActive) TriackColors.ChampagneAmber else TriackColors.SubtleGraphite,
-                            ),
-                    )
-                    Text(
-                        text = "CURRENT STREAK",
-                        style = TriackTypography.NumericMeta.copy(letterSpacing = 0.8.sp),
-                        color = TriackColors.MutedTitanium,
-                    )
-                }
-
-                Text(
-                    text = "$totalUnitsLogged logged",
-                    style = TriackTypography.NumericMeta.tabular,
-                    color = TriackColors.MutedTitanium,
-                )
-            }
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                RollingNumberText(
-                    value = streakDays,
-                    style = TriackTypography.BentoHeroMetric,
-                    color = TriackColors.ObsidianPearl,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (streakDays == 1) "day" else "days",
-                    style = TriackTypography.SectionTitle,
-                    color = if (isActive) TriackColors.ChampagneAmber else TriackColors.MutedTitanium,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-
-            TriackHairlineDivider(color = TriackColors.HairlineSubtle)
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (isActive) "Consecutive daily cadence" else "Log any unit to begin a streak",
-                    style = TriackTypography.BodyCompact,
-                    color = TriackColors.MutedTitanium,
-                )
-                Text(
-                    text = if (isActive) "Active" else "Idle",
-                    style = TriackTypography.NumericMeta.tabular,
-                    color = if (isActive) TriackColors.ChampagneAmber else TriackColors.SubtleGraphite,
-                )
-            }
-        }
+        RollingFormattedMetric(
+            keyMetric = streakDays.toLong(),
+            formattedText = "${streakDays}d",
+            style = TriackTypography.BentoMetricMedium,
+            color = palette.textPrimary,
+        )
     }
 }
 
@@ -127,53 +58,42 @@ fun TotalHoursBentoCard(
     totalHoursConsumed: Float,
     modifier: Modifier = Modifier,
 ) {
-    TonalPanel(
-        modifier = modifier.defaultMinSize(minHeight = 124.dp),
-        cornerRadius = TriackShapes.HeroCorner,
-        containerColor = TriackColors.ElevatedSurface,
-        borderColor = TriackColors.Hairline,
+    val palette = TriackThemeTokens.palette
+    BentoStatTile(
+        label = "Hours Watched",
+        icon = Icons.Rounded.Schedule,
+        iconTint = palette.textSecondary,
+        subLabel = "Total time logged",
+        modifier = modifier,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Schedule,
-                    contentDescription = null,
-                    tint = TriackColors.SilverMist,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = "Time Logged",
-                    style = TriackTypography.BodyCompact,
-                    color = TriackColors.MutedTitanium,
-                )
-            }
+        val tenths = (totalHoursConsumed * 10f).roundToInt().toLong()
+        RollingFormattedMetric(
+            keyMetric = tenths,
+            formattedText = String.format(Locale.US, "%.1fh", totalHoursConsumed),
+            style = TriackTypography.BentoMetricMedium,
+            color = palette.textPrimary,
+        )
+    }
+}
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            val tenths = (totalHoursConsumed * 10f).roundToInt().toLong()
-            RollingFormattedMetric(
-                keyMetric = tenths,
-                formattedText = String.format(Locale.US, "%.1fh", totalHoursConsumed),
-                style = TriackTypography.BentoMetricMedium,
-                color = TriackColors.ObsidianPearl,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Runtime sum",
-                style = TriackTypography.NumericMeta,
-                color = TriackColors.SubtleGraphite,
-            )
-        }
+@Composable
+fun UnitsLoggedBentoCard(
+    totalUnitsLogged: Long,
+    modifier: Modifier = Modifier,
+) {
+    val palette = TriackThemeTokens.palette
+    BentoStatTile(
+        label = "Pages & Chapters",
+        icon = Icons.Rounded.AutoStories,
+        iconTint = palette.textSecondary,
+        subLabel = "Episodes, chapters & pages",
+        modifier = modifier,
+    ) {
+        RollingNumberText(
+            value = totalUnitsLogged.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            style = TriackTypography.BentoMetricMedium,
+            color = palette.textPrimary,
+        )
     }
 }
 
@@ -182,16 +102,44 @@ fun CompletedTitlesBentoCard(
     completedTitlesCount: Int,
     modifier: Modifier = Modifier,
 ) {
+    val palette = TriackThemeTokens.palette
+    BentoStatTile(
+        label = "Completed",
+        icon = Icons.Rounded.CheckCircle,
+        iconTint = palette.success,
+        subLabel = "Finished titles",
+        modifier = modifier,
+    ) {
+        RollingNumberText(
+            value = completedTitlesCount,
+            style = TriackTypography.BentoMetricMedium,
+            color = palette.textPrimary,
+        )
+    }
+}
+
+@Composable
+private fun BentoStatTile(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    subLabel: String,
+    modifier: Modifier = Modifier,
+    metricContent: @Composable () -> Unit,
+) {
+    val palette = TriackThemeTokens.palette
     TonalPanel(
-        modifier = modifier.defaultMinSize(minHeight = 124.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 122.dp),
         cornerRadius = TriackShapes.HeroCorner,
-        containerColor = TriackColors.ElevatedSurface,
-        borderColor = TriackColors.Hairline,
+        containerColor = palette.card,
+        borderColor = palette.border,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -199,32 +147,26 @@ fun CompletedTitlesBentoCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
+                    imageVector = icon,
                     contentDescription = null,
-                    tint = TriackColors.JadeMint,
+                    tint = iconTint,
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    text = "Completed",
+                    text = label,
                     style = TriackTypography.BodyCompact,
-                    color = TriackColors.MutedTitanium,
+                    color = palette.textSecondary,
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            RollingNumberText(
-                value = completedTitlesCount,
-                style = TriackTypography.BentoMetricMedium,
-                color = TriackColors.ObsidianPearl,
-            )
-
+            Spacer(modifier = Modifier.height(12.dp))
+            metricContent()
             Spacer(modifier = Modifier.height(4.dp))
 
             Text(
-                text = "Finished titles",
+                text = subLabel,
                 style = TriackTypography.NumericMeta,
-                color = TriackColors.SubtleGraphite,
+                color = palette.textTertiary,
             )
         }
     }
