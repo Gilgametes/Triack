@@ -1,0 +1,43 @@
+query DiscoverAniListMedia(
+  $type: MediaType!
+  $countryOfOrigin: String
+  $sort: [MediaSort!]!
+  $perPage: Int!
+) {
+  Page(page: 1, perPage: $perPage) {
+    media(
+      type: $type
+      countryOfOrigin: $countryOfOrigin
+      sort: $sort
+      isAdult: false
+    ) {
+      id
+      type
+      format
+      episodes
+      chapters
+      volumes
+      countryOfOrigin
+      averageScore
+      seasonYear
+      description(asHtml: false)
+      genres
+      title {
+        userPreferred
+        english
+        romaji
+        native
+      }
+      coverImage {
+        extraLarge
+        large
+      }
+      bannerImage
+      studios(isMain: true) {
+        nodes {
+          name
+        }
+      }
+    }
+  }
+}

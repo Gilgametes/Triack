@@ -283,4 +283,76 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("Erase Keys").performClick()
         assertTrue(vaultCleared)
     }
+
+    @Test
+    fun `HomeScreen renders Top 10 Doto rank badge, category pills, and triggers QuickTrack on click`() {
+        var trackedTitle: String? = null
+        var selectedCategory: com.triack.app.domain.model.HomeDiscoveryCategory? = null
+        val heroSample = com.triack.app.domain.model.UnifiedSearchResult(
+            id = "anilist_anime_154587",
+            externalId = "154587",
+            source = MediaSource.ANILIST,
+            mediaType = MediaType.ANIME,
+            title = "Frieren: Beyond Journey's End",
+            releaseYear = 2023,
+            totalUnits = 28,
+            averageRating = 9.3,
+            creatorOrStudio = "Madhouse",
+        )
+
+        composeRule.setContent {
+            TriackTheme {
+                com.triack.app.presentation.home.HomeScreen(
+                    uiState = com.triack.app.presentation.home.HomeUiState(
+                        selectedCategory = com.triack.app.domain.model.HomeDiscoveryCategory.ANIME,
+                        isLoading = false,
+                        topTenHero = persistentListOf(heroSample),
+                        trendingNow = persistentListOf(heroSample),
+                        popularGrid = persistentListOf(heroSample),
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { intent ->
+                        when (intent) {
+                            is com.triack.app.presentation.home.HomeIntent.QuickTrackItem -> trackedTitle = intent.item.title
+                            is com.triack.app.presentation.home.HomeIntent.SelectCategory -> selectedCategory = intent.category
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Books").assertIsDisplayed().performClick()
+        assertEquals(com.triack.app.domain.model.HomeDiscoveryCategory.BOOKS, selectedCategory)
+        composeRule.onNodeWithText("#01").assertIsDisplayed()
+        composeRule.onNodeWithText("Track").assertIsDisplayed().performClick()
+        assertEquals("Frieren: Beyond Journey's End", trackedTitle)
+    }
+
+    @Test
+    fun `HomeScreen renders Vault CTA when selected category requires missing TMDB key`() {
+        var vaultOpened = false
+        composeRule.setContent {
+            TriackTheme {
+                com.triack.app.presentation.home.HomeScreen(
+                    uiState = com.triack.app.presentation.home.HomeUiState(
+                        selectedCategory = com.triack.app.domain.model.HomeDiscoveryCategory.MOVIES,
+                        isLoading = false,
+                        missingCredential = com.triack.app.presentation.search.MissingCategoryCredential.TMDB,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { intent ->
+                        if (intent is com.triack.app.presentation.home.HomeIntent.OpenVaultSettings) {
+                            vaultOpened = true
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Movies Catalog Locked").assertIsDisplayed()
+        composeRule.onNodeWithText("Open Vault Settings").assertIsDisplayed().performClick()
+        assertTrue(vaultOpened)
+    }
 }

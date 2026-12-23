@@ -317,6 +317,155 @@ class MultiSourceSearchAndOAuthTest {
             assertEquals(coldUri, received)
         }
 
+    @Test
+    fun `RemoteHomeDiscoveryRepository loads OpenLibrary books, AniList Donghua, and gates Movies when TMDB key missing`() =
+        runTest {
+            val json = Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+                coerceInputValues = true
+                explicitNulls = false
+            }
+            val tmdbService = Retrofit.Builder()
+                .baseUrl(tmdbServer.url("/"))
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(TmdbApiService::class.java)
+            val metronService = Retrofit.Builder()
+                .baseUrl(metronServer.url("/"))
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(MetronApiService::class.java)
+            val openLibraryService = Retrofit.Builder()
+                .baseUrl(openLibraryServer.url("/"))
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(OpenLibraryApiService::class.java)
+            val googleBooksService = Retrofit.Builder()
+                .baseUrl(googleBooksServer.url("/"))
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build()
+                .create(GoogleBooksApiService::class.java)
+            val apolloClient = ApolloClient.Builder()
+                .serverUrl(aniListServer.url("/").toString())
+                .build()
+
+            val noTmdbVault = FakeSecureKeyStore(ApiCredentialsSnapshot(isLoaded = true))
+            val homeRepo = RemoteHomeDiscoveryRepository(
+                tmdbApiService = tmdbService,
+                metronApiService = metronService,
+                openLibraryApiService = openLibraryService,
+                googleBooksApiService = googleBooksService,
+                apolloClient = apolloClient,
+                searchCacheDao = cacheDb.searchCacheDao(),
+                secureKeyStore = noTmdbVault,
+                json = json,
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+
+            // Missing TMDB key returns friendly credential gate instead of throwing
+            val gatedMovies = homeRepo.loadDiscoveryFeed(com.triack.app.domain.model.HomeDiscoveryCategory.MOVIES)
+            assertEquals(
+                com.triack.app.presentation.search.MissingCategoryCredential.TMDB,
+                gatedMovies.missingCredential,
+            )
+
+            // Books work completely free via OpenLibrary without any API key
+            openLibraryServer.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "works": [
+                        {
+                          "key": "/works/OL27448W",
+                          "title": "Dune",
+                          "author_name": ["Frank Herbert"],
+                          "first_publish_year": 1965,
+                          "cover_i": 8235089,
+                          "subject": ["Science Fiction"]
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+            )
+            openLibraryServer.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "numFound": 1,
+                      "docs": [
+                        {
+                          "key": "/works/OL45804W",
+                          "title": "Project Hail Mary",
+                          "author_name": ["Andy Weir"],
+                          "first_publish_year": 2021,
+                          "cover_i": 14567210,
+                          "number_of_pages_median": 496,
+                          "subject": ["Sci-Fi"],
+                          "ratings_average": 4.7
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+            )
+
+            val booksFeed = homeRepo.loadDiscoveryFeed(com.triack.app.domain.model.HomeDiscoveryCategory.BOOKS)
+            assertNull(booksFeed.missingCredential)
+            assertTrue(booksFeed.topTenHero.any { it.title == "Dune" && it.mediaType == MediaType.BOOK })
+            assertTrue(booksFeed.popularGrid.any { it.title == "Project Hail Mary" && it.totalPages == 496 })
+
+            // Donghua resolves CN anime from AniList Discover query cleanly
+            val donghuaJson = """
+                {
+                  "data": {
+                    "Page": {
+                      "media": [
+                        {
+                          "id": 170001,
+                          "type": "ANIME",
+                          "countryOfOrigin": "CN",
+                          "seasonYear": 2021,
+                          "episodes": 12,
+                          "chapters": null,
+                          "averageScore": 86,
+                          "genres": ["Action", "Fantasy"],
+                          "description": "Link Click story",
+                          "bannerImage": "https://img.example/banner.jpg",
+                          "title": {
+                            "userPreferred": "Shiguang Dailiren",
+                            "english": "Link Click",
+                            "romaji": "Shiguang Dailiren",
+                            "native": "时光代理人"
+                          },
+                          "coverImage": {
+                            "extraLarge": "https://img.example/cover.jpg",
+                            "large": null
+                          },
+                          "studios": {
+                            "nodes": [{"name": "LAN Studio"}]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+            """.trimIndent()
+            aniListServer.enqueue(MockResponse().setResponseCode(200).setBody(donghuaJson))
+            aniListServer.enqueue(MockResponse().setResponseCode(200).setBody(donghuaJson))
+            aniListServer.enqueue(MockResponse().setResponseCode(200).setBody(donghuaJson))
+
+            val donghuaFeed = homeRepo.loadDiscoveryFeed(com.triack.app.domain.model.HomeDiscoveryCategory.DONGHUA)
+            assertTrue(donghuaFeed.topTenHero.any { it.title == "Link Click" && it.mediaType == MediaType.DONGHUA })
+            assertEquals(3, aniListServer.requestCount)
+
+            // 6h Room cache serves repeat load without issuing more HTTP calls
+            val cachedDonghuaFeed = homeRepo.loadDiscoveryFeed(com.triack.app.domain.model.HomeDiscoveryCategory.DONGHUA)
+            assertEquals(3, aniListServer.requestCount)
+            assertTrue(cachedDonghuaFeed.topTenHero.any { it.title == "Link Click" })
+        }
+
     private class FakeSecureKeyStore(
         initial: ApiCredentialsSnapshot,
     ) : SecureKeyStore {

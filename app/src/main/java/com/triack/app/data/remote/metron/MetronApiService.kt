@@ -12,6 +12,11 @@ interface MetronApiService {
         @Query("name") name: String,
         @Query("page") page: Int = 1,
     ): MetronSeriesPageDto
+
+    @GET("api/series/")
+    suspend fun listPopularSeries(
+        @Query("page") page: Int = 1,
+    ): MetronSeriesPageDto
 }
 
 @Serializable

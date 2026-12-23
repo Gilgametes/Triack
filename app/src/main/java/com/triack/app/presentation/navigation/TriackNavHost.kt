@@ -106,7 +106,7 @@ fun TriackNavRoot() {
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
-                    startDestination = TopLevelTab.LIBRARY.route,
+                    startDestination = TopLevelTab.HOME.route,
                     enterTransition = {
                         if (reducedMotion) {
                             EnterTransition.None
@@ -144,23 +144,8 @@ fun TriackNavRoot() {
                                 onOpenMediaDetail = { mediaId ->
                                     navController.navigate("detail/${Uri.encode(mediaId)}")
                                 },
-                                onOpenSearch = {
-                                    navController.navigate(TopLevelTab.SEARCH.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                onOpenLibrary = {
-                                    navController.navigate(TopLevelTab.LIBRARY.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
+                                onOpenVaultSettings = {
+                                    navController.navigate(ROUTE_SETTINGS_VAULT)
                                 },
                             )
                         }

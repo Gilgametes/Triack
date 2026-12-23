@@ -9,7 +9,13 @@ type Query {
 
 type Page {
   pageInfo: PageInfo
-  media(search: String, sort: [MediaSort], isAdult: Boolean): [Media]
+  media(
+    search: String
+    type: MediaType
+    countryOfOrigin: String
+    sort: [MediaSort]
+    isAdult: Boolean
+  ): [Media]
 }
 
 type PageInfo {
@@ -23,6 +29,8 @@ type PageInfo {
 enum MediaSort {
   ID
   POPULARITY_DESC
+  TRENDING_DESC
+  SCORE_DESC
   SEARCH_MATCH
 }
 

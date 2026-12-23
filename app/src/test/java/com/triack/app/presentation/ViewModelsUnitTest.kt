@@ -7,6 +7,8 @@ import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.data.auth.AniListDeepLinkBus
 import com.triack.app.data.auth.AniListOAuthManager
 import com.triack.app.domain.model.DashboardSnapshot
+import com.triack.app.domain.model.HomeDiscoveryCategory
+import com.triack.app.domain.model.HomeFeedBundle
 import com.triack.app.domain.model.MediaDetailBundle
 import com.triack.app.domain.model.MediaItem
 import com.triack.app.domain.model.MediaSource
@@ -18,7 +20,12 @@ import com.triack.app.domain.model.TrackingState
 import com.triack.app.domain.model.TrackingStatus
 import com.triack.app.domain.model.UnifiedSearchBundle
 import com.triack.app.domain.model.UnifiedSearchResult
+import com.triack.app.domain.preferences.AppThemeMode
+import com.triack.app.domain.preferences.LibraryLayoutMode
+import com.triack.app.domain.preferences.UserPreferencesSnapshot
+import com.triack.app.domain.preferences.UserPreferencesStore
 import com.triack.app.domain.repository.DashboardAnalyticsRepository
+import com.triack.app.domain.repository.HomeDiscoveryRepository
 import com.triack.app.domain.repository.MediaTrackingRepository
 import com.triack.app.domain.repository.UnifiedSearchRepository
 import com.triack.app.domain.security.ApiCredentialsSnapshot
@@ -30,6 +37,9 @@ import com.triack.app.presentation.dashboard.DashboardViewModel
 import com.triack.app.presentation.detail.MediaDetailEffect
 import com.triack.app.presentation.detail.MediaDetailIntent
 import com.triack.app.presentation.detail.MediaDetailViewModel
+import com.triack.app.presentation.home.HomeEffect
+import com.triack.app.presentation.home.HomeIntent
+import com.triack.app.presentation.home.HomeViewModel
 import com.triack.app.presentation.search.SearchIntent
 import com.triack.app.presentation.search.SearchViewModel
 import kotlinx.collections.immutable.ImmutableList
@@ -40,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -240,6 +251,166 @@ class ViewModelsUnitTest {
             assertEquals(0, vm.uiState.value.visibleResults.size)
         }
 
+    @Test
+    fun `HomeViewModel loads saved category persists switches and handles QuickTrackItem`() =
+        runTest(dispatcherRule.dispatcher) {
+            val prefsStore = InMemoryUserPreferencesStore(
+                initial = UserPreferencesSnapshot(
+                    selectedHomeCategory = HomeDiscoveryCategory.BOOKS,
+                    isLoaded = true,
+                ),
+            )
+            val trackingRepo = InMemoryTrackingRepository()
+            val fakeKeyStore = object : SecureKeyStore {
+                override val credentialsFlow: StateFlow<ApiCredentialsSnapshot> =
+                    MutableStateFlow(ApiCredentialsSnapshot(isLoaded = true))
+
+                override suspend fun awaitInitialized() = Unit
+                override suspend fun getCredential(key: VaultKey): String? = null
+                override suspend fun saveCredential(key: VaultKey, value: String) = Unit
+                override suspend fun removeCredential(key: VaultKey) = Unit
+                override suspend fun clearAll() = Unit
+            }
+
+            val bookHit = UnifiedSearchResult(
+                id = "openlibrary_book_OL45804W",
+                externalId = "OL45804W",
+                source = MediaSource.OPEN_LIBRARY,
+                mediaType = MediaType.BOOK,
+                title = "Project Hail Mary",
+                releaseYear = 2021,
+                totalUnits = 496,
+                totalPages = 496,
+                creatorOrStudio = "Andy Weir",
+            )
+            val animeHit = UnifiedSearchResult(
+                id = "anilist_anime_154587",
+                externalId = "154587",
+                source = MediaSource.ANILIST,
+                mediaType = MediaType.ANIME,
+                title = "Frieren",
+                releaseYear = 2023,
+                totalUnits = 28,
+                creatorOrStudio = "Madhouse",
+            )
+            val homeRepo = object : HomeDiscoveryRepository {
+                override suspend fun loadDiscoveryFeed(
+                    category: HomeDiscoveryCategory,
+                    forceRefresh: Boolean,
+                ): HomeFeedBundle =
+                    when (category) {
+                        HomeDiscoveryCategory.BOOKS -> HomeFeedBundle(
+                            category = category,
+                            topTenHero = persistentListOf(bookHit),
+                            trendingNow = persistentListOf(bookHit),
+                            popularGrid = persistentListOf(bookHit),
+                        )
+                        HomeDiscoveryCategory.ANIME -> HomeFeedBundle(
+                            category = category,
+                            topTenHero = persistentListOf(animeHit),
+                            trendingNow = persistentListOf(animeHit),
+                            popularGrid = persistentListOf(animeHit),
+                        )
+                        else -> HomeFeedBundle(category = category)
+                    }
+            }
+
+            val vm = HomeViewModel(
+                homeDiscoveryRepository = homeRepo,
+                mediaTrackingRepository = trackingRepo,
+                userPreferencesStore = prefsStore,
+                secureKeyStore = fakeKeyStore,
+            )
+
+            advanceUntilIdle()
+            assertEquals(HomeDiscoveryCategory.BOOKS, vm.uiState.value.selectedCategory)
+            assertEquals("Project Hail Mary", vm.uiState.value.topTenHero.first().title)
+
+            vm.effects.test {
+                vm.onIntent(HomeIntent.QuickTrackItem(bookHit))
+                advanceUntilIdle()
+                val effect = awaitItem()
+                assertTrue(effect is HomeEffect.ShowMessage)
+                assertTrue(bookHit.id in vm.uiState.value.importedMediaIds)
+
+                vm.onIntent(HomeIntent.SelectCategory(HomeDiscoveryCategory.ANIME))
+                advanceUntilIdle()
+                assertEquals(HomeDiscoveryCategory.ANIME, vm.uiState.value.selectedCategory)
+                assertEquals(HomeDiscoveryCategory.ANIME, prefsStore.preferencesFlow.value.selectedHomeCategory)
+                assertEquals("Frieren", vm.uiState.value.topTenHero.first().title)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    private class InMemoryUserPreferencesStore(
+        initial: UserPreferencesSnapshot = UserPreferencesSnapshot(isLoaded = true),
+    ) : UserPreferencesStore {
+        private val state = MutableStateFlow(initial)
+        override val preferencesFlow: StateFlow<UserPreferencesSnapshot> = state
+
+        override suspend fun awaitInitialized() = Unit
+
+        override suspend fun setSelectedHomeCategory(category: HomeDiscoveryCategory) {
+            state.value = state.value.copy(selectedHomeCategory = category)
+        }
+
+        override suspend fun setDefaultHomeCategory(category: HomeDiscoveryCategory) {
+            state.value = state.value.copy(defaultHomeCategory = category)
+        }
+
+        override suspend fun setLibraryLayoutMode(layoutMode: LibraryLayoutMode) {
+            state.value = state.value.copy(libraryLayoutMode = layoutMode)
+        }
+
+        override suspend fun setThemeMode(themeMode: AppThemeMode) {
+            state.value = state.value.copy(themeMode = themeMode)
+        }
+
+        override suspend fun updateProfile(
+            displayName: String,
+            handle: String,
+            bio: String,
+            avatarUrl: String?,
+        ) {
+            state.value = state.value.copy(
+                displayName = displayName,
+                handle = handle,
+                bio = bio,
+                avatarUrl = avatarUrl,
+            )
+        }
+
+        override suspend fun setFavoriteMediaIds(ids: List<String>) {
+            state.value = state.value.copy(favoriteMediaIds = ids.take(4).toImmutableList())
+        }
+
+        override suspend fun setYearlyGoalTarget(target: Int) {
+            state.value = state.value.copy(yearlyGoalTarget = target)
+        }
+
+        override suspend fun setIncludeKeysInCloudSync(enabled: Boolean) {
+            state.value = state.value.copy(includeKeysInCloudSync = enabled)
+        }
+
+        override suspend fun updateGoogleSyncAccount(
+            email: String?,
+            displayName: String?,
+            photoUrl: String?,
+            lastSyncedAtEpochMillis: Long?,
+        ) {
+            state.value = state.value.copy(
+                googleAccountEmail = email,
+                googleAccountName = displayName,
+                googleAccountPhotoUrl = photoUrl,
+                lastSyncedAtEpochMillis = lastSyncedAtEpochMillis,
+            )
+        }
+
+        override suspend fun setLastSyncedAt(epochMillis: Long) {
+            state.value = state.value.copy(lastSyncedAtEpochMillis = epochMillis)
+        }
+    }
+
     private class InMemoryTrackingRepository : MediaTrackingRepository {
         var seedRequested = false
 
@@ -266,8 +437,12 @@ class ViewModelsUnitTest {
             ),
         )
 
+        private val savedExtras = MutableStateFlow<List<MediaDetailBundle>>(emptyList())
+
         override fun observeTrackedLibrary(): Flow<ImmutableList<MediaDetailBundle>> =
-            bundleFlow.map { persistentListOf(it) }
+            combine(bundleFlow, savedExtras) { primary, extras ->
+                (listOf(primary) + extras).toImmutableList()
+            }
 
         override fun observeMediaDetail(mediaId: String): Flow<MediaDetailBundle?> =
             bundleFlow.map { if (it.media.id == mediaId) it else null }
@@ -276,7 +451,20 @@ class ViewModelsUnitTest {
             media: MediaItem,
             initialState: TrackingState,
             nowEpochMillis: Long,
-        ): MediaItem = media
+        ): MediaItem {
+            if (media.id != this.media.id && savedExtras.value.none { it.media.id == media.id }) {
+                savedExtras.value = savedExtras.value + MediaDetailBundle(
+                    media = media,
+                    status = TrackingStatus(
+                        mediaId = media.id,
+                        state = initialState,
+                        currentUnit = 0,
+                        currentSeason = 1,
+                    ),
+                )
+            }
+            return media
+        }
 
         override suspend fun advanceTrackingAtomic(
             mediaId: String,
