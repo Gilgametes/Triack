@@ -157,6 +157,55 @@ class TrackingDaoAndRepositoryTest {
         assertTrue((95..98).all { it in updated.loggedUnits })
     }
 
+    @Test
+    fun `Phase 3 toggleEpisode, editDetails, movieWatched, and remove + restore work atomically`() = runTest {
+        val now = 1_750_000_000_000L
+        dao.upsertMedia(sampleMedia(id = "tv_1", totalUnits = 10, runtime = 45, genres = listOf("Sci-Fi")))
+        dao.upsertTrackingStatus(
+            TrackingStatusEntity(
+                mediaId = "tv_1",
+                state = TrackingState.IN_PROGRESS,
+                currentUnit = 0,
+                currentSeason = 1,
+                lastInteractedAtEpochMillis = now,
+            ),
+        )
+
+        // Mark all up to episode 4
+        val upToSnap = useCase.toggleEpisodeUnit("tv_1", unitNumber = 4, seasonNumber = 1, markUpToHere = true)
+        assertEquals(4, upToSnap.newCurrentUnit)
+        assertTrue((1..4).all { it in repository.observeMediaDetail("tv_1").first()!!.loggedUnits })
+
+        // Toggle episode 4 off
+        val uncheckedSnap = useCase.toggleEpisodeUnit("tv_1", unitNumber = 4, seasonNumber = 1, markUpToHere = false)
+        assertEquals(3, uncheckedSnap.newCurrentUnit)
+
+        // Edit details (rename + totalUnits + cover URL)
+        val edited = useCase.updateMediaDetails(
+            mediaId = "tv_1",
+            title = "Andor",
+            totalUnits = 12,
+            totalPages = null,
+            totalSeasons = 2,
+            posterUrl = "https://img.example/andor.jpg",
+            creatorOrStudio = "Tony Gilroy",
+        )
+        assertEquals("Andor", edited.title)
+        assertEquals(12, edited.totalUnits)
+        assertEquals("https://img.example/andor.jpg", edited.posterUrl)
+
+        // Remove and undo restore cleanly restores media, status, and logs
+        val deleted = repository.removeMediaAtomic("tv_1")!!
+        assertEquals("Andor", deleted.media.title)
+        assertEquals(null, repository.observeMediaDetail("tv_1").first())
+
+        repository.restoreDeletedMediaAtomic(deleted)
+        val restored = repository.observeMediaDetail("tv_1").first()!!
+        assertEquals("Andor", restored.media.title)
+        assertEquals(3, restored.status.currentUnit)
+        assertEquals(3, restored.loggedUnits.size)
+    }
+
     private fun sampleMedia(
         id: String,
         totalUnits: Int,

@@ -31,6 +31,15 @@ interface TrackingDao {
     @Insert
     suspend fun insertLogs(logs: List<TrackingLogEntity>): List<Long>
 
+    @Query("DELETE FROM media WHERE id = :mediaId")
+    suspend fun deleteMediaById(mediaId: String): Int
+
+    @Query("DELETE FROM tracking_logs WHERE media_id = :mediaId AND unit_number = :unitNumber")
+    suspend fun deleteLogsForUnit(mediaId: String, unitNumber: Int): Int
+
+    @Query("DELETE FROM tracking_logs WHERE media_id = :mediaId AND unit_number > :maxUnit")
+    suspend fun deleteLogsAboveUnit(mediaId: String, maxUnit: Int): Int
+
     @Query("DELETE FROM tracking_logs WHERE id = :logId")
     suspend fun deleteLogById(logId: Long)
 
@@ -42,6 +51,18 @@ interface TrackingDao {
 
     @Query("SELECT * FROM tracking_status WHERE media_id = :mediaId LIMIT 1")
     suspend fun getTrackingStatusByMediaId(mediaId: String): TrackingStatusEntity?
+
+    @Query("SELECT * FROM tracking_logs WHERE media_id = :mediaId ORDER BY logged_at_epoch_millis ASC, id ASC")
+    suspend fun getLogsForMediaOnce(mediaId: String): List<TrackingLogEntity>
+
+    @Query("SELECT * FROM media")
+    suspend fun getAllMediaOnce(): List<MediaEntity>
+
+    @Query("SELECT * FROM tracking_status")
+    suspend fun getAllStatusesOnce(): List<TrackingStatusEntity>
+
+    @Query("SELECT * FROM tracking_logs ORDER BY logged_at_epoch_millis ASC, id ASC")
+    suspend fun getAllLogsOnce(): List<TrackingLogEntity>
 
     @Transaction
     @Query("SELECT * FROM media WHERE id = :mediaId LIMIT 1")

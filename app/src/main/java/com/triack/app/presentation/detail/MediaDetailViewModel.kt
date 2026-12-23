@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.core.di.DefaultDispatcher
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaDetailBundle
+import com.triack.app.domain.model.MediaType
+import com.triack.app.domain.model.TrackingState
 import com.triack.app.domain.repository.MediaTrackingRepository
 import com.triack.app.domain.usecase.TrackMediaUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -56,7 +59,13 @@ class MediaDetailViewModel @Inject constructor(
                 .flowOn(defaultDispatcher)
                 .onEach { (bundle, seasons) ->
                     if (bundle == null) {
-                        _uiState.update { it.copy(isLoading = false, isMissing = true, bundle = null) }
+                        _uiState.update { current ->
+                            current.copy(
+                                isLoading = false,
+                                isMissing = current.pendingDeleteSnapshot == null,
+                                bundle = null,
+                            )
+                        }
                     } else {
                         if (expandedSeasonsFlow.value.isEmpty() && !seasons.isNullOrEmpty()) {
                             expandedSeasonsFlow.value = setOf(bundle.status.currentSeason.coerceIn(1, seasons.size))
@@ -69,6 +78,7 @@ class MediaDetailViewModel @Inject constructor(
                                 bundle = bundle,
                                 seasons = resolvedSeasons,
                                 loggedUnitsSet = bundle.loggedUnits.toImmutableSet(),
+                                pendingDeleteSnapshot = null,
                             )
                         }
                     }
@@ -80,18 +90,46 @@ class MediaDetailViewModel @Inject constructor(
     fun onIntent(intent: MediaDetailIntent) {
         when (intent) {
             is MediaDetailIntent.SwipeMarkNext -> handleSwipeMarkNext()
+            is MediaDetailIntent.StepUnit -> handleStepUnit(intent.delta)
             is MediaDetailIntent.OpenPrecisionStepper -> _uiState.update { it.copy(isStepperSheetOpen = true) }
             is MediaDetailIntent.ClosePrecisionStepper -> _uiState.update { it.copy(isStepperSheetOpen = false) }
             is MediaDetailIntent.JumpToUnit -> handleJumpToUnit(intent.targetUnit, intent.seasonNumber)
             is MediaDetailIntent.ToggleSeasonAccordion -> handleToggleSeason(intent.seasonNumber)
-            is MediaDetailIntent.MarkSingleEpisode -> handleMarkSingleEpisode(intent.unitNumber, intent.seasonNumber)
+            is MediaDetailIntent.ToggleMarkUpToMode -> {
+                _uiState.update { it.copy(markUpToModeEnabled = !it.markUpToModeEnabled) }
+            }
+
+            is MediaDetailIntent.MarkSingleEpisode -> {
+                handleToggleOrMarkEpisode(
+                    unitNumber = intent.unitNumber,
+                    seasonNumber = intent.seasonNumber,
+                    markUpToHere = _uiState.value.markUpToModeEnabled,
+                )
+            }
+
+            is MediaDetailIntent.MarkEpisodesUpTo -> {
+                handleToggleOrMarkEpisode(
+                    unitNumber = intent.unitNumber,
+                    seasonNumber = intent.seasonNumber,
+                    markUpToHere = true,
+                )
+            }
+
             is MediaDetailIntent.SelectChapterCell -> handleChapterSelection(intent.chapterNumber)
             is MediaDetailIntent.ClearChapterAnchor -> _uiState.update { it.copy(chapterAnchorUnit = null) }
             is MediaDetailIntent.UndoLastAction -> handleUndo()
             is MediaDetailIntent.TogglePin -> handleTogglePin()
+            is MediaDetailIntent.ToggleBookUnitMode -> handleToggleBookUnitMode(intent.unitMode)
+            is MediaDetailIntent.UpdateMovieWatched -> handleUpdateMovieWatched(intent)
             is MediaDetailIntent.UpdateState -> handleUpdateState(intent.state)
             is MediaDetailIntent.UpdateRating -> handleUpdateRating(intent.rating)
+            is MediaDetailIntent.UpdateNotes -> handleUpdateNotes(intent.notes)
             is MediaDetailIntent.StartRewatch -> handleStartRewatch()
+            is MediaDetailIntent.OpenEditDetailsSheet -> _uiState.update { it.copy(isEditDetailsSheetOpen = true) }
+            is MediaDetailIntent.CloseEditDetailsSheet -> _uiState.update { it.copy(isEditDetailsSheetOpen = false) }
+            is MediaDetailIntent.SaveMediaDetails -> handleSaveDetails(intent)
+            is MediaDetailIntent.RemoveFromLibrary -> handleRemoveFromLibrary()
+            is MediaDetailIntent.UndoRemoveFromLibrary -> handleUndoRemoveFromLibrary()
             is MediaDetailIntent.PaletteExtracted -> _uiState.update { it.copy(ambientPalette = intent.palette) }
         }
     }
@@ -106,7 +144,7 @@ class MediaDetailViewModel @Inject constructor(
                 if (snapshot.didComplete) {
                     _effects.emit(MediaDetailEffect.TriggerCompletionHaptic)
                 }
-                val unitLabel = bundle.media.mediaType.unitSingular
+                val unitLabel = bundle.activeUnitSingular
                 val msg = if (snapshot.didComplete) {
                     "Completed ${bundle.media.title}"
                 } else {
@@ -115,6 +153,22 @@ class MediaDetailViewModel @Inject constructor(
                 _effects.emit(MediaDetailEffect.ShowUndoSnackbar(msg, snapshot))
             }.onFailure { err ->
                 _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Failed to record progress"))
+            }
+        }
+    }
+
+    private fun handleStepUnit(delta: Int) {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.stepUnitBy(bundle, delta)
+            }.onSuccess { snapshot ->
+                _uiState.update { it.copy(pendingUndoSnapshot = snapshot) }
+                if (snapshot.didComplete) {
+                    _effects.emit(MediaDetailEffect.TriggerCompletionHaptic)
+                }
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Failed to adjust progress"))
             }
         }
     }
@@ -140,7 +194,7 @@ class MediaDetailViewModel @Inject constructor(
                 }
                 _effects.emit(
                     MediaDetailEffect.ShowUndoSnackbar(
-                        message = "Updated to ${bundle.media.mediaType.unitSingular} ${snapshot.newCurrentUnit}",
+                        message = "Updated to ${bundle.activeUnitSingular} ${snapshot.newCurrentUnit}",
                         snapshot = snapshot,
                     ),
                 )
@@ -161,29 +215,35 @@ class MediaDetailViewModel @Inject constructor(
         }
     }
 
-    private fun handleMarkSingleEpisode(unitNumber: Int, seasonNumber: Int) {
+    private fun handleToggleOrMarkEpisode(
+        unitNumber: Int,
+        seasonNumber: Int,
+        markUpToHere: Boolean,
+    ) {
         val bundle = _uiState.value.bundle ?: return
         viewModelScope.launch {
             runSuspendCatching {
-                trackMediaUseCase.markRange(
+                trackMediaUseCase.toggleEpisodeUnit(
                     mediaId = bundle.media.id,
-                    fromUnitInclusive = unitNumber,
-                    toUnitInclusive = unitNumber,
+                    unitNumber = unitNumber,
                     seasonNumber = seasonNumber,
+                    markUpToHere = markUpToHere,
                 )
             }.onSuccess { snapshot ->
                 _uiState.update { it.copy(pendingUndoSnapshot = snapshot) }
                 if (snapshot.didComplete) {
                     _effects.emit(MediaDetailEffect.TriggerCompletionHaptic)
                 }
-                _effects.emit(
-                    MediaDetailEffect.ShowUndoSnackbar(
-                        message = "Logged ${bundle.media.mediaType.unitSingular} $unitNumber",
-                        snapshot = snapshot,
-                    ),
-                )
+                val msg = if (markUpToHere) {
+                    "Marked ${bundle.activeUnitPlural.lowercase()} 1–$unitNumber"
+                } else if (snapshot.markedUnitsCount > 0) {
+                    "Logged ${bundle.activeUnitSingular} $unitNumber"
+                } else {
+                    "Unchecked ${bundle.activeUnitSingular} $unitNumber"
+                }
+                _effects.emit(MediaDetailEffect.ShowUndoSnackbar(message = msg, snapshot = snapshot))
             }.onFailure { err ->
-                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Could not mark episode"))
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Could not update episode"))
             }
         }
     }
@@ -210,12 +270,12 @@ class MediaDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(pendingUndoSnapshot = snapshot) }
                     _effects.emit(
                         MediaDetailEffect.ShowUndoSnackbar(
-                            message = "Logged ${bundle.media.mediaType.unitSingular} $chapterNumber",
+                            message = "Logged ${bundle.activeUnitSingular} $chapterNumber",
                             snapshot = snapshot,
                         ),
                     )
                 }.onFailure { err ->
-                    _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Could not log chapter"))
+                    _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Could not log unit"))
                 }
             }
             return
@@ -237,7 +297,7 @@ class MediaDetailViewModel @Inject constructor(
                 if (snapshot.didComplete) {
                     _effects.emit(MediaDetailEffect.TriggerCompletionHaptic)
                 }
-                val unitPlural = bundle.media.mediaType.unitPlural
+                val unitPlural = bundle.activeUnitPlural
                 _effects.emit(
                     MediaDetailEffect.ShowUndoSnackbar(
                         message = "Marked $unitPlural $low–$high (${high - low + 1})",
@@ -270,7 +330,32 @@ class MediaDetailViewModel @Inject constructor(
         }
     }
 
-    private fun handleUpdateState(state: com.triack.app.domain.model.TrackingState) {
+    private fun handleToggleBookUnitMode(unitMode: BookTrackingUnit) {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            trackMediaUseCase.setBookUnitMode(bundle.media.id, unitMode)
+        }
+    }
+
+    private fun handleUpdateMovieWatched(intent: MediaDetailIntent.UpdateMovieWatched) {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.updateMovieWatched(
+                    mediaId = bundle.media.id,
+                    watched = intent.watched,
+                    watchedAtEpochMillis = intent.watchedAtEpochMillis,
+                    rewatchCount = intent.rewatchCount,
+                )
+            }.onSuccess {
+                if (intent.watched) _effects.emit(MediaDetailEffect.TriggerCompletionHaptic)
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Unable to update movie watch state"))
+            }
+        }
+    }
+
+    private fun handleUpdateState(state: TrackingState) {
         val bundle = _uiState.value.bundle ?: return
         viewModelScope.launch {
             trackMediaUseCase.updateState(bundle.media.id, state)
@@ -284,6 +369,19 @@ class MediaDetailViewModel @Inject constructor(
         }
     }
 
+    private fun handleUpdateNotes(notes: String) {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.updateNotes(bundle.media.id, notes.trim())
+            }.onSuccess {
+                _effects.emit(MediaDetailEffect.ShowMessage("Notes saved"))
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Unable to save notes"))
+            }
+        }
+    }
+
     private fun handleStartRewatch() {
         val bundle = _uiState.value.bundle ?: return
         viewModelScope.launch {
@@ -291,14 +389,65 @@ class MediaDetailViewModel @Inject constructor(
         }
     }
 
+    private fun handleSaveDetails(intent: MediaDetailIntent.SaveMediaDetails) {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.updateMediaDetails(
+                    mediaId = bundle.media.id,
+                    title = intent.title,
+                    totalUnits = intent.totalUnits,
+                    totalPages = intent.totalPages,
+                    totalSeasons = intent.totalSeasons,
+                    posterUrl = intent.posterUrl,
+                    creatorOrStudio = intent.creatorOrStudio,
+                )
+            }.onSuccess {
+                _uiState.update { it.copy(isEditDetailsSheetOpen = false) }
+                _effects.emit(MediaDetailEffect.ShowMessage("Details updated"))
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Unable to save changes"))
+            }
+        }
+    }
+
+    private fun handleRemoveFromLibrary() {
+        val bundle = _uiState.value.bundle ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.removeMedia(bundle.media.id)
+            }.onSuccess { snapshot ->
+                if (snapshot != null) {
+                    _uiState.update { it.copy(pendingDeleteSnapshot = snapshot, bundle = null) }
+                    _effects.emit(MediaDetailEffect.ShowRemovedUndoSnackbar(snapshot.media.title))
+                }
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Unable to remove title"))
+            }
+        }
+    }
+
+    private fun handleUndoRemoveFromLibrary() {
+        val snapshot = _uiState.value.pendingDeleteSnapshot ?: return
+        viewModelScope.launch {
+            runSuspendCatching {
+                trackMediaUseCase.restoreDeletedMedia(snapshot)
+            }.onSuccess {
+                _effects.emit(MediaDetailEffect.ShowMessage("Restored ${snapshot.media.title}"))
+            }.onFailure { err ->
+                _effects.emit(MediaDetailEffect.ShowError(err.message ?: "Restore failed"))
+            }
+        }
+    }
+
     private fun buildSeasonGroups(
         bundle: MediaDetailBundle,
         expandedSet: Set<Int>,
     ): ImmutableList<SeasonGroupUi> {
-        if (!bundle.media.mediaType.isEpisodicScreen) {
+        if (!bundle.media.mediaType.isEpisodicScreen || bundle.media.mediaType == MediaType.MOVIE) {
             return emptyList<SeasonGroupUi>().toImmutableList()
         }
-        val totalUnits = (bundle.media.totalUnits ?: maxOf(bundle.status.currentUnit + 6, 12))
+        val totalUnits = (bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 6, 12))
             .coerceAtLeast(1)
         val totalSeasons = (bundle.media.totalSeasons ?: 1).coerceIn(1, totalUnits)
         val perSeason = ceil(totalUnits.toDouble() / totalSeasons.toDouble()).toInt().coerceAtLeast(1)
@@ -308,11 +457,7 @@ class MediaDetailViewModel @Inject constructor(
             val end = if (seasonIndex == totalSeasons) totalUnits else (seasonIndex * perSeason).coerceAtMost(totalUnits)
             SeasonGroupUi(
                 seasonNumber = seasonIndex,
-                title = if (bundle.media.mediaType == com.triack.app.domain.model.MediaType.MOVIE) {
-                    "Feature Presentation"
-                } else {
-                    "Season $seasonIndex"
-                },
+                title = "Season $seasonIndex",
                 startUnit = start,
                 endUnit = maxOf(start, end),
                 isExpanded = seasonIndex in expandedSet,

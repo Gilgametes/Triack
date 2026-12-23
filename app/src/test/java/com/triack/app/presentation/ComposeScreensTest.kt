@@ -355,4 +355,109 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("Open Vault Settings").assertIsDisplayed().performClick()
         assertTrue(vaultOpened)
     }
+
+    @Test
+    fun `LibraryScreen switches layout modes, filters by status, and opens Quick Progress Sheet`() {
+        val sampleBundle = MediaDetailBundle(
+            media = MediaItem(
+                id = "tv_1",
+                externalId = "1",
+                source = MediaSource.TMDB,
+                mediaType = MediaType.TV,
+                title = "Severance",
+                totalUnits = 19,
+                totalSeasons = 2,
+                unitRuntimeMinutes = 52,
+            ),
+            status = TrackingStatus(
+                mediaId = "tv_1",
+                state = TrackingState.IN_PROGRESS,
+                currentUnit = 9,
+                currentSeason = 1,
+            ),
+        )
+        var layoutModeSelected: com.triack.app.domain.preferences.LibraryLayoutMode? = null
+        var statusFilterSelected: com.triack.app.presentation.library.LibraryStatusFilter? = null
+
+        composeRule.setContent {
+            val openQuickTarget = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf<MediaDetailBundle?>(null)
+            }
+            TriackTheme {
+                LibraryScreen(
+                    uiState = LibraryUiState(
+                        isLoading = false,
+                        allItems = persistentListOf(sampleBundle),
+                        filteredItems = persistentListOf(sampleBundle),
+                        layoutMode = com.triack.app.domain.preferences.LibraryLayoutMode.POSTER_GRID,
+                        quickProgressTarget = openQuickTarget.value,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onOpenMediaDetail = {},
+                    onOpenSearch = {},
+                    onIntent = { intent ->
+                        when (intent) {
+                            is LibraryIntent.SetLayoutMode -> layoutModeSelected = intent.layoutMode
+                            is LibraryIntent.FilterByStatus -> statusFilterSelected = intent.statusFilter
+                            is LibraryIntent.OpenQuickProgress -> openQuickTarget.value = intent.bundle
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Compact List").performClick()
+        assertEquals(com.triack.app.domain.preferences.LibraryLayoutMode.COMPACT_LIST, layoutModeSelected)
+        composeRule.onNodeWithText("Plan to Start").performClick()
+        assertEquals(com.triack.app.presentation.library.LibraryStatusFilter.PLANNING, statusFilterSelected)
+        composeRule.onNodeWithContentDescription("Quick actions").performClick()
+        composeRule.onNodeWithText("Open Full Page").assertIsDisplayed()
+        composeRule.onNodeWithText("Save Episode 9").assertIsDisplayed()
+    }
+
+    @Test
+    fun `MediaDetailScreen renders Book Pages Chapters toggle and Movie watched rewatch controls`() {
+        val bookBundle = MediaDetailBundle(
+            media = MediaItem(
+                id = "ol_book_1",
+                externalId = "OL45804W",
+                source = MediaSource.OPEN_LIBRARY,
+                mediaType = MediaType.BOOK,
+                title = "Project Hail Mary",
+                totalUnits = 30,
+                totalPages = 496,
+                creatorOrStudio = "Andy Weir",
+            ),
+            status = TrackingStatus(
+                mediaId = "ol_book_1",
+                state = TrackingState.IN_PROGRESS,
+                currentUnit = 140,
+                bookUnitMode = com.triack.app.domain.model.BookTrackingUnit.PAGES,
+            ),
+        )
+        var switchedUnitMode: com.triack.app.domain.model.BookTrackingUnit? = null
+
+        composeRule.setContent {
+            TriackTheme {
+                MediaDetailScreen(
+                    uiState = MediaDetailUiState(
+                        isLoading = false,
+                        bundle = bookBundle,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onIntent = { intent ->
+                        if (intent is MediaDetailIntent.ToggleBookUnitMode) {
+                            switchedUnitMode = intent.unitMode
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Track by Chapters").assertIsDisplayed().performClick()
+        assertEquals(com.triack.app.domain.model.BookTrackingUnit.CHAPTERS, switchedUnitMode)
+        composeRule.onNodeWithText("Swipe to Mark Page 141").assertIsDisplayed()
+    }
 }

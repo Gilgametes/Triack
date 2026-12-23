@@ -101,3 +101,10 @@ data class TrackingActionSnapshot(
     val newState: TrackingState,
     val didComplete: Boolean,
 )
+
+@Immutable
+data class DeletedMediaSnapshot(
+    val media: MediaItem,
+    val status: TrackingStatus,
+    val logs: ImmutableList<TrackingLogItem> = persistentListOf(),
+)

@@ -6,7 +6,9 @@ import com.apollographql.apollo.ApolloClient
 import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.data.auth.AniListDeepLinkBus
 import com.triack.app.data.auth.AniListOAuthManager
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.DashboardSnapshot
+import com.triack.app.domain.model.DeletedMediaSnapshot
 import com.triack.app.domain.model.HomeDiscoveryCategory
 import com.triack.app.domain.model.HomeFeedBundle
 import com.triack.app.domain.model.MediaDetailBundle
@@ -40,6 +42,11 @@ import com.triack.app.presentation.detail.MediaDetailViewModel
 import com.triack.app.presentation.home.HomeEffect
 import com.triack.app.presentation.home.HomeIntent
 import com.triack.app.presentation.home.HomeViewModel
+import com.triack.app.presentation.library.LibraryEffect
+import com.triack.app.presentation.library.LibraryIntent
+import com.triack.app.presentation.library.LibrarySortOption
+import com.triack.app.presentation.library.LibraryStatusFilter
+import com.triack.app.presentation.library.LibraryViewModel
 import com.triack.app.presentation.search.SearchIntent
 import com.triack.app.presentation.search.SearchViewModel
 import kotlinx.collections.immutable.ImmutableList
@@ -522,6 +529,21 @@ class ViewModelsUnitTest {
             bundleFlow.value = bundleFlow.value.copy(status = snapshot.previousStatus)
         }
 
+        override suspend fun toggleEpisodeUnitAtomic(
+            mediaId: String,
+            unitNumber: Int,
+            seasonNumber: Int,
+            markUpToHere: Boolean,
+            nowEpochMillis: Long,
+        ): TrackingActionSnapshot =
+            markRangeAtomic(
+                mediaId = mediaId,
+                fromUnitInclusive = if (markUpToHere) 1 else unitNumber,
+                toUnitInclusive = unitNumber,
+                seasonNumber = seasonNumber,
+                nowEpochMillis = nowEpochMillis,
+            )
+
         override suspend fun updateTrackingMetadataAtomic(
             mediaId: String,
             state: TrackingState?,
@@ -530,13 +552,153 @@ class ViewModelsUnitTest {
             isPinned: Boolean?,
             notes: String?,
             nowEpochMillis: Long,
-        ) = Unit
+        ) {
+            val prev = bundleFlow.value
+            if (prev.media.id == mediaId) {
+                bundleFlow.value = prev.copy(
+                    status = prev.status.copy(
+                        state = state ?: prev.status.state,
+                        userRating = if (clearUserRating) null else (userRating ?: prev.status.userRating),
+                        isPinned = isPinned ?: prev.status.isPinned,
+                        notes = notes ?: prev.status.notes,
+                    ),
+                )
+            }
+        }
+
+        override suspend fun updateMediaDetailsAtomic(
+            mediaId: String,
+            title: String,
+            totalUnits: Int?,
+            totalPages: Int?,
+            totalSeasons: Int?,
+            posterUrl: String?,
+            creatorOrStudio: String?,
+            nowEpochMillis: Long,
+        ): MediaItem {
+            val prev = bundleFlow.value
+            val updatedMedia = prev.media.copy(
+                title = title,
+                totalUnits = totalUnits,
+                totalPages = totalPages,
+                totalSeasons = totalSeasons,
+                posterUrl = posterUrl,
+                creatorOrStudio = creatorOrStudio,
+            )
+            bundleFlow.value = prev.copy(media = updatedMedia)
+            return updatedMedia
+        }
+
+        override suspend fun setBookUnitModeAtomic(
+            mediaId: String,
+            unitMode: BookTrackingUnit,
+            nowEpochMillis: Long,
+        ) {
+            val prev = bundleFlow.value
+            if (prev.media.id == mediaId) {
+                bundleFlow.value = prev.copy(status = prev.status.copy(bookUnitMode = unitMode))
+            }
+        }
+
+        override suspend fun updateMovieWatchedAtomic(
+            mediaId: String,
+            watched: Boolean,
+            watchedAtEpochMillis: Long?,
+            rewatchCount: Int?,
+            nowEpochMillis: Long,
+        ) {
+            val prev = bundleFlow.value
+            if (prev.media.id == mediaId) {
+                bundleFlow.value = prev.copy(
+                    status = prev.status.copy(
+                        state = if (watched) TrackingState.COMPLETED else TrackingState.PLANNING,
+                        completedAtEpochMillis = watchedAtEpochMillis,
+                        rewatchCount = rewatchCount ?: prev.status.rewatchCount,
+                    ),
+                )
+            }
+        }
 
         override suspend fun startRewatchAtomic(mediaId: String, nowEpochMillis: Long) = Unit
+
+        override suspend fun removeMediaAtomic(mediaId: String): DeletedMediaSnapshot? {
+            if (mediaId == bundleFlow.value.media.id) {
+                val cur = bundleFlow.value
+                return DeletedMediaSnapshot(media = cur.media, status = cur.status)
+            }
+            val hit = savedExtras.value.firstOrNull { it.media.id == mediaId } ?: return null
+            savedExtras.value = savedExtras.value.filterNot { it.media.id == mediaId }
+            return DeletedMediaSnapshot(media = hit.media, status = hit.status)
+        }
+
+        override suspend fun restoreDeletedMediaAtomic(snapshot: DeletedMediaSnapshot) {
+            if (snapshot.media.id != bundleFlow.value.media.id && savedExtras.value.none { it.media.id == snapshot.media.id }) {
+                savedExtras.value = savedExtras.value + MediaDetailBundle(
+                    media = snapshot.media,
+                    status = snapshot.status,
+                )
+            }
+        }
 
         override suspend fun seedShowcaseLibraryIfEmpty(nowEpochMillis: Long): Boolean {
             seedRequested = true
             return true
         }
     }
+
+    @Test
+    fun `LibraryViewModel persists layout mode, filters, sorts, and handles remove + undo`() =
+        runTest(dispatcherRule.dispatcher) {
+            val repo = InMemoryTrackingRepository()
+            repo.saveOrImportMedia(
+                MediaItem(
+                    id = "book_1",
+                    externalId = "OL1",
+                    source = MediaSource.OPEN_LIBRARY,
+                    mediaType = MediaType.BOOK,
+                    title = "Dune",
+                    totalUnits = 20,
+                    totalPages = 600,
+                ),
+                initialState = TrackingState.COMPLETED,
+            )
+            val prefsStore = InMemoryUserPreferencesStore()
+            val vm = LibraryViewModel(
+                mediaTrackingRepository = repo,
+                trackMediaUseCase = TrackMediaUseCase(repo),
+                userPreferencesStore = prefsStore,
+                defaultDispatcher = dispatcherRule.dispatcher,
+            )
+
+            advanceUntilIdle()
+            assertEquals(2, vm.uiState.value.filteredItems.size)
+
+            vm.onIntent(LibraryIntent.SetLayoutMode(LibraryLayoutMode.POSTER_GRID))
+            advanceUntilIdle()
+            assertEquals(LibraryLayoutMode.POSTER_GRID, vm.uiState.value.layoutMode)
+            assertEquals(LibraryLayoutMode.POSTER_GRID, prefsStore.preferencesFlow.value.libraryLayoutMode)
+
+            vm.onIntent(LibraryIntent.FilterByStatus(LibraryStatusFilter.COMPLETED))
+            advanceUntilIdle()
+            assertEquals(1, vm.uiState.value.filteredItems.size)
+            assertEquals("Dune", vm.uiState.value.filteredItems.first().media.title)
+
+            vm.onIntent(LibraryIntent.FilterByStatus(LibraryStatusFilter.ALL))
+            vm.onIntent(LibraryIntent.SelectSort(LibrarySortOption.TITLE_AZ))
+            advanceUntilIdle()
+            assertEquals("Berserk", vm.uiState.value.filteredItems.first().media.title)
+
+            vm.effects.test {
+                vm.onIntent(LibraryIntent.RemoveMediaFromLibrary("book_1"))
+                advanceUntilIdle()
+                val msg = awaitItem() as LibraryEffect.ShowMessage
+                assertTrue(msg.canUndoDelete)
+                assertEquals(1, vm.uiState.value.allItems.size)
+
+                vm.onIntent(LibraryIntent.UndoRemoveMedia)
+                advanceUntilIdle()
+                assertEquals(2, vm.uiState.value.allItems.size)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
 }

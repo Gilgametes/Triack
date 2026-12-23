@@ -29,28 +29,45 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,21 +89,25 @@ import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
-import com.triack.app.core.designsystem.components.TriackProgressRing
 import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
+import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
 import com.triack.app.core.designsystem.theme.triackPressScale
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaDetailBundle
+import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.MediaType
 import com.triack.app.domain.model.TrackingState
+import com.triack.app.domain.preferences.LibraryLayoutMode
+import kotlin.math.roundToInt
 
 @Composable
 fun LibraryRoute(
@@ -95,12 +117,23 @@ fun LibraryRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = LocalTriackHaptics.current
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
             when (effect) {
                 is LibraryEffect.OpenMediaDetail -> onOpenMediaDetail(effect.mediaId)
-                is LibraryEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.message)
+                is LibraryEffect.ShowMessage -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = effect.message,
+                        actionLabel = if (effect.canUndoDelete) "Undo" else null,
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (effect.canUndoDelete && result == SnackbarResult.ActionPerformed) {
+                        haptics.tick()
+                        viewModel.onIntent(LibraryIntent.UndoRemoveMedia)
+                    }
+                }
             }
         }
     }
@@ -122,29 +155,59 @@ fun LibraryScreen(
     onOpenSearch: () -> Unit,
     onIntent: (LibraryIntent) -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
     val reducedMotion = LocalReducedMotion.current
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = TriackColors.VoidCanvas,
+        containerColor = palette.canvas,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
-                Box(
+                Row(
                     modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 92.dp)
+                        .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
                         .clip(TriackShapes.ControlShape)
-                        .background(TriackColors.InteractiveCard)
-                        .hairlineBorder(shape = TriackShapes.ControlShape)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .background(palette.elevated)
+                        .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = data.visuals.message,
                         style = TriackTypography.CardTitleCompact,
-                        color = TriackColors.ObsidianPearl,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f),
                     )
+                    data.visuals.actionLabel?.let { label ->
+                        Spacer(modifier = Modifier.width(12.dp))
+                        val undoInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                                .triackPressScale(undoInteraction)
+                                .clip(TriackShapes.ChipShape)
+                                .clickable(
+                                    interactionSource = undoInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                ) {
+                                    data.performAction()
+                                }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = TriackTypography.ChipLabel,
+                                color = palette.accent,
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -152,11 +215,11 @@ fun LibraryScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(TriackColors.VoidCanvas),
+                .background(palette.canvas),
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 120.dp),
+                contentPadding = PaddingValues(bottom = 124.dp),
             ) {
                 item(key = "library_header", contentType = "library_header") {
                     Column(
@@ -164,7 +227,7 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.statusBars)
                             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -175,52 +238,63 @@ fun LibraryScreen(
                                 Text(
                                     text = "Library",
                                     style = TriackTypography.HeroTitle,
+                                    color = palette.textPrimary,
                                 )
                                 Text(
-                                    text = if (uiState.allItems.isEmpty()) {
-                                        "Films, series, books, manga, and comics"
-                                    } else {
-                                        "${uiState.allItems.size} titles · ${uiState.activeCount} active"
-                                    },
+                                    text = formatTabularText(
+                                        if (uiState.allItems.isEmpty()) {
+                                            "Movies, TV, anime, manga, comics, books"
+                                        } else {
+                                            "${MediaNormalizer.formatUnitCount(uiState.allItems.size, "title", "titles")} · ${uiState.activeCount} active"
+                                        },
+                                    ),
                                     style = TriackTypography.NumericMeta,
+                                    color = palette.textSecondary,
                                 )
                             }
 
-                            val addInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .triackPressScale(addInteraction)
-                                    .clip(CircleShape)
-                                    .clickable(
-                                        interactionSource = addInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                        onClickLabel = "Add custom title",
-                                    ) {
-                                        haptics.tick()
-                                        onIntent(LibraryIntent.OpenCustomAdd)
-                                    },
-                                contentAlignment = Alignment.CenterEnd,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                LayoutToggleControl(
+                                    selectedMode = uiState.layoutMode,
+                                    onSelectMode = { mode ->
+                                        haptics.tick()
+                                        onIntent(LibraryIntent.SetLayoutMode(mode))
+                                    },
+                                )
+
+                                val addInteraction = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(44.dp)
+                                        .triackPressScale(addInteraction)
                                         .clip(CircleShape)
-                                        .background(TriackColors.InteractiveCard)
-                                        .hairlineBorder(shape = CircleShape),
+                                        .background(palette.elevated)
+                                        .hairlineBorder(shape = CircleShape, color = palette.border)
+                                        .clickable(
+                                            interactionSource = addInteraction,
+                                            indication = LocalIndication.current,
+                                            role = Role.Button,
+                                            onClickLabel = "Add custom title",
+                                        ) {
+                                            haptics.tick()
+                                            onIntent(LibraryIntent.OpenCustomAdd)
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Add,
                                         contentDescription = "Add custom title",
-                                        tint = TriackColors.ObsidianPearl,
+                                        tint = palette.textPrimary,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
 
+                        // Media type filter pills
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -237,13 +311,115 @@ fun LibraryScreen(
                             )
                             MediaType.entries.forEach { type ->
                                 LibraryFilterChip(
-                                    label = type.displayName,
+                                    label = mediaTypeFilterLabel(type),
                                     selected = uiState.selectedTypeFilter == type,
                                     onClick = {
                                         haptics.tick()
                                         onIntent(LibraryIntent.FilterByType(type))
                                     },
                                 )
+                            }
+                        }
+
+                        // Status filter chips + Sort selector
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                LibraryStatusFilter.entries.forEach { status ->
+                                    LibraryCompactFilterChip(
+                                        label = status.label,
+                                        selected = uiState.selectedStatusFilter == status,
+                                        onClick = {
+                                            haptics.tick()
+                                            onIntent(LibraryIntent.FilterByStatus(status))
+                                        },
+                                    )
+                                }
+                            }
+
+                            Box {
+                                val sortInteraction = remember { MutableInteractionSource() }
+                                Row(
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 36.dp)
+                                        .triackPressScale(sortInteraction)
+                                        .clip(TriackShapes.PillShape)
+                                        .background(palette.card)
+                                        .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+                                        .clickable(
+                                            interactionSource = sortInteraction,
+                                            indication = LocalIndication.current,
+                                            role = Role.Button,
+                                            onClickLabel = "Sort library",
+                                        ) {
+                                            haptics.tick()
+                                            sortMenuExpanded = true
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapVert,
+                                        contentDescription = "Sort",
+                                        tint = palette.textSecondary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = when (uiState.selectedSort) {
+                                            LibrarySortOption.RECENTLY_UPDATED -> "Recent"
+                                            LibrarySortOption.PROGRESS_PERCENT -> "Progress"
+                                            LibrarySortOption.TITLE_AZ -> "A–Z"
+                                            LibrarySortOption.MY_RATING -> "Rating"
+                                        },
+                                        style = TriackTypography.NumericMeta,
+                                        color = palette.textPrimary,
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = sortMenuExpanded,
+                                    onDismissRequest = { sortMenuExpanded = false },
+                                    containerColor = palette.elevated,
+                                ) {
+                                    LibrarySortOption.entries.forEach { option ->
+                                        val isCurrent = uiState.selectedSort == option
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = option.label,
+                                                    style = TriackTypography.CardTitleCompact,
+                                                    color = if (isCurrent) palette.accent else palette.textPrimary,
+                                                )
+                                            },
+                                            trailingIcon = if (isCurrent) {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        tint = palette.accent,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                            onClick = {
+                                                haptics.tick()
+                                                sortMenuExpanded = false
+                                                onIntent(LibraryIntent.SelectSort(option))
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -272,7 +448,7 @@ fun LibraryScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 14.dp),
                                 cornerRadius = TriackShapes.HeroCorner,
-                                containerColor = TriackColors.ElevatedSurface,
+                                containerColor = palette.card,
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -283,10 +459,12 @@ fun LibraryScreen(
                                     Text(
                                         text = "No titles tracked yet",
                                         style = TriackTypography.SectionTitle,
+                                        color = palette.textPrimary,
                                     )
                                     Text(
                                         text = "Load a sample shelf to preview progress logging and analytics, or add your own title.",
                                         style = TriackTypography.Body,
+                                        color = palette.textSecondary,
                                     )
 
                                     val showcaseInteraction = remember { MutableInteractionSource() }
@@ -296,7 +474,7 @@ fun LibraryScreen(
                                             .defaultMinSize(minHeight = 50.dp)
                                             .triackPressScale(showcaseInteraction)
                                             .clip(TriackShapes.PillShape)
-                                            .background(TriackColors.ActionIvory)
+                                            .background(palette.activePillBg)
                                             .clickable(
                                                 interactionSource = showcaseInteraction,
                                                 indication = LocalIndication.current,
@@ -311,7 +489,7 @@ fun LibraryScreen(
                                         Text(
                                             text = "Load Sample Library",
                                             style = TriackTypography.ButtonLabel,
-                                            color = TriackColors.VoidCanvas,
+                                            color = palette.activePillContent,
                                         )
                                     }
 
@@ -323,8 +501,8 @@ fun LibraryScreen(
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .triackPressScale(addCustomInteraction)
                                                 .clip(TriackShapes.ControlShape)
-                                                .background(TriackColors.InteractiveCard)
-                                                .hairlineBorder(shape = TriackShapes.ControlShape)
+                                                .background(palette.elevated)
+                                                .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
                                                 .clickable(
                                                     interactionSource = addCustomInteraction,
                                                     indication = LocalIndication.current,
@@ -338,6 +516,7 @@ fun LibraryScreen(
                                             Text(
                                                 text = "Add Custom",
                                                 style = TriackTypography.ChipLabel,
+                                                color = palette.textPrimary,
                                             )
                                         }
                                         val searchInteraction = remember { MutableInteractionSource() }
@@ -347,8 +526,8 @@ fun LibraryScreen(
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .triackPressScale(searchInteraction)
                                                 .clip(TriackShapes.ControlShape)
-                                                .background(TriackColors.InteractiveCard)
-                                                .hairlineBorder(shape = TriackShapes.ControlShape)
+                                                .background(palette.elevated)
+                                                .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
                                                 .clickable(
                                                     interactionSource = searchInteraction,
                                                     indication = LocalIndication.current,
@@ -360,8 +539,9 @@ fun LibraryScreen(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
-                                                text = "Discover Catalog",
+                                                text = "Search Catalog",
                                                 style = TriackTypography.ChipLabel,
+                                                color = palette.textPrimary,
                                             )
                                         }
                                     }
@@ -377,33 +557,71 @@ fun LibraryScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 20.dp, vertical = 14.dp),
                                 cornerRadius = TriackShapes.CardCorner,
+                                containerColor = palette.card,
                             ) {
-                                Text(
-                                    text = "No entries in this category.",
-                                    style = TriackTypography.Body,
-                                    modifier = Modifier.padding(20.dp),
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Text(
+                                        text = "No matching entries in this view.",
+                                        style = TriackTypography.Body,
+                                        color = palette.textSecondary,
+                                    )
+                                    val resetInteraction = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(TriackShapes.PillShape)
+                                            .background(palette.elevated)
+                                            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+                                            .clickable(
+                                                interactionSource = resetInteraction,
+                                                indication = LocalIndication.current,
+                                                role = Role.Button,
+                                            ) {
+                                                haptics.tick()
+                                                onIntent(LibraryIntent.FilterByType(null))
+                                                onIntent(LibraryIntent.FilterByStatus(LibraryStatusFilter.ALL))
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Reset Filters",
+                                            style = TriackTypography.ChipLabel,
+                                            color = palette.textPrimary,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
 
                     else -> {
-                        if (uiState.upNextItems.isNotEmpty()) {
+                        if (
+                            uiState.upNextItems.isNotEmpty() &&
+                            (uiState.selectedStatusFilter == LibraryStatusFilter.ALL ||
+                                uiState.selectedStatusFilter == LibraryStatusFilter.ACTIVE) &&
+                            uiState.selectedTypeFilter == null
+                        ) {
                             item(key = "up_next_header", contentType = "section_header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                                        .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "Up Next",
+                                        text = "Continue",
                                         style = TriackTypography.SectionTitle,
+                                        color = palette.textPrimary,
                                     )
                                     Text(
-                                        text = "${uiState.upNextItems.size}",
+                                        text = formatTabularText("${uiState.upNextItems.size}"),
                                         style = TriackTypography.NumericMeta,
+                                        color = palette.textTertiary,
                                     )
                                 }
                             }
@@ -434,48 +652,133 @@ fun LibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 10.dp),
+                                    .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = "Collection",
                                     style = TriackTypography.SectionTitle,
+                                    color = palette.textPrimary,
                                 )
                                 Text(
-                                    text = "${uiState.filteredItems.size} entries",
+                                    text = formatTabularText(
+                                        MediaNormalizer.formatUnitCount(uiState.filteredItems.size, "title", "titles"),
+                                    ),
                                     style = TriackTypography.NumericMeta,
+                                    color = palette.textTertiary,
                                 )
                             }
                         }
 
-                        item(key = "collection_group", contentType = "collection_list") {
-                            TonalPanel(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp),
-                                cornerRadius = TriackShapes.CardCorner,
-                                containerColor = TriackColors.ElevatedSurface,
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    uiState.filteredItems.forEachIndexed { index, bundle ->
-                                        LibraryCollectionRow(
-                                            bundle = bundle,
-                                            sharedScope = if (reducedMotion) null else sharedScope,
-                                            animatedScope = if (reducedMotion) null else animatedScope,
-                                            onOpenDetail = {
-                                                haptics.tick()
-                                                onOpenMediaDetail(bundle.media.id)
-                                            },
-                                            onQuickNext = {
-                                                haptics.confirm()
-                                                onIntent(LibraryIntent.QuickAdvanceNext(bundle))
-                                            },
-                                        )
-                                        if (index < uiState.filteredItems.lastIndex) {
-                                            TriackHairlineDivider(
-                                                modifier = Modifier.padding(start = 80.dp, end = 16.dp),
-                                            )
+                        when (uiState.layoutMode) {
+                            LibraryLayoutMode.POSTER_GRID -> {
+                                val rows = uiState.filteredItems.chunked(3)
+                                items(
+                                    items = rows,
+                                    key = { chunk -> "grid_${chunk.joinToString("_") { it.media.id }}" },
+                                    contentType = { "poster_grid_row" },
+                                ) { rowBundles ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        for (slot in 0 until 3) {
+                                            val bundle = rowBundles.getOrNull(slot)
+                                            if (bundle != null) {
+                                                LibraryGridPosterTile(
+                                                    bundle = bundle,
+                                                    onOpenDetail = {
+                                                        haptics.tick()
+                                                        onOpenMediaDetail(bundle.media.id)
+                                                    },
+                                                    onOpenQuickSheet = {
+                                                        haptics.tick()
+                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            } else {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LibraryLayoutMode.COMPACT_LIST -> {
+                                item(key = "collection_compact_group", contentType = "collection_compact_list") {
+                                    TonalPanel(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        cornerRadius = TriackShapes.CardCorner,
+                                        containerColor = palette.card,
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            uiState.filteredItems.forEachIndexed { index, bundle ->
+                                                LibraryCompactRow(
+                                                    bundle = bundle,
+                                                    onOpenDetail = {
+                                                        haptics.tick()
+                                                        onOpenMediaDetail(bundle.media.id)
+                                                    },
+                                                    onQuickNext = {
+                                                        haptics.confirm()
+                                                        onIntent(LibraryIntent.QuickAdvanceNext(bundle))
+                                                    },
+                                                    onOpenQuickSheet = {
+                                                        haptics.tick()
+                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                    },
+                                                )
+                                                if (index < uiState.filteredItems.lastIndex) {
+                                                    TriackHairlineDivider(
+                                                        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            LibraryLayoutMode.DETAILED_LIST -> {
+                                item(key = "collection_detailed_group", contentType = "collection_list") {
+                                    TonalPanel(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp),
+                                        cornerRadius = TriackShapes.CardCorner,
+                                        containerColor = palette.card,
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            uiState.filteredItems.forEachIndexed { index, bundle ->
+                                                LibraryCollectionRow(
+                                                    bundle = bundle,
+                                                    sharedScope = if (reducedMotion) null else sharedScope,
+                                                    animatedScope = if (reducedMotion) null else animatedScope,
+                                                    onOpenDetail = {
+                                                        haptics.tick()
+                                                        onOpenMediaDetail(bundle.media.id)
+                                                    },
+                                                    onQuickNext = {
+                                                        haptics.confirm()
+                                                        onIntent(LibraryIntent.QuickAdvanceNext(bundle))
+                                                    },
+                                                    onOpenQuickSheet = {
+                                                        haptics.tick()
+                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                    },
+                                                )
+                                                if (index < uiState.filteredItems.lastIndex) {
+                                                    TriackHairlineDivider(
+                                                        modifier = Modifier.padding(start = 88.dp, end = 16.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -485,10 +788,39 @@ fun LibraryScreen(
                 }
             }
 
+            uiState.quickProgressTarget?.let { target ->
+                QuickLibraryProgressSheet(
+                    bundle = target,
+                    onDismiss = { onIntent(LibraryIntent.CloseQuickProgress) },
+                    onApplyUnit = { unit ->
+                        onIntent(
+                            LibraryIntent.QuickJumpToUnit(
+                                mediaId = target.media.id,
+                                targetUnit = unit,
+                                seasonNumber = target.status.currentSeason,
+                            ),
+                        )
+                    },
+                    onUpdateState = { state ->
+                        onIntent(LibraryIntent.QuickUpdateState(target.media.id, state))
+                    },
+                    onToggleBookUnit = { unitMode ->
+                        onIntent(LibraryIntent.QuickToggleBookUnit(target.media.id, unitMode))
+                    },
+                    onOpenFullDetail = {
+                        onIntent(LibraryIntent.CloseQuickProgress)
+                        onOpenMediaDetail(target.media.id)
+                    },
+                    onRemoveFromLibrary = {
+                        onIntent(LibraryIntent.RemoveMediaFromLibrary(target.media.id))
+                    },
+                )
+            }
+
             if (uiState.isCustomAddOpen) {
                 CustomMediaAddSheet(
                     onDismiss = { onIntent(LibraryIntent.CloseCustomAdd) },
-                    onCreate = { title, mediaType, totalUnits, runtime, genre ->
+                    onCreate = { title, mediaType, totalUnits, runtime, genre, posterUrl ->
                         onIntent(
                             LibraryIntent.CreateCustomMedia(
                                 title = title,
@@ -496,9 +828,61 @@ fun LibraryScreen(
                                 totalUnits = totalUnits,
                                 unitRuntimeMinutes = runtime,
                                 genre = genre,
+                                posterUrl = posterUrl,
                             ),
                         )
                     },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayoutToggleControl(
+    selectedMode: LibraryLayoutMode,
+    onSelectMode: (LibraryLayoutMode) -> Unit,
+) {
+    val palette = TriackThemeTokens.palette
+    Row(
+        modifier = Modifier
+            .height(44.dp)
+            .clip(TriackShapes.PillShape)
+            .background(palette.card)
+            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val options = listOf(
+            Triple(LibraryLayoutMode.POSTER_GRID, Icons.Rounded.GridView, "Poster Grid"),
+            Triple(LibraryLayoutMode.COMPACT_LIST, Icons.AutoMirrored.Rounded.FormatListBulleted, "Compact List"),
+            Triple(LibraryLayoutMode.DETAILED_LIST, Icons.Rounded.ViewAgenda, "Detailed List"),
+        )
+        options.forEach { (mode, icon, label) ->
+            val selected = selectedMode == mode
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .triackPressScale(interaction)
+                    .clip(CircleShape)
+                    .background(if (selected) palette.activePillBg else Color.Transparent)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = label,
+                    ) {
+                        onSelectMode(mode)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (selected) palette.activePillContent else palette.textTertiary,
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
@@ -510,6 +894,7 @@ private fun SpotlightPosterCard(
     bundle: MediaDetailBundle,
     onOpenDetail: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
@@ -530,7 +915,7 @@ private fun SpotlightPosterCard(
             releaseYear = bundle.media.releaseYear,
             creatorOrStudio = bundle.media.creatorOrStudio,
             progressFraction = bundle.progressFraction,
-            progressColor = TriackColors.ChampagneAmber,
+            progressColor = palette.accent,
             cornerRadius = TriackShapes.PosterCorner,
             modifier = Modifier
                 .fillMaxWidth()
@@ -541,22 +926,212 @@ private fun SpotlightPosterCard(
             Text(
                 text = bundle.media.title,
                 style = TriackTypography.CardTitleCompact,
-                color = TriackColors.ObsidianPearl,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = if (bundle.media.mediaType == MediaType.MOVIE) {
-                    com.triack.app.domain.model.MediaNormalizer.formatRuntime(bundle.media.unitRuntimeMinutes)
+                    MediaNormalizer.formatRuntime(bundle.media.unitRuntimeMinutes)
                         .ifEmpty { bundle.media.mediaType.displayName }
                 } else {
                     "${bundle.activeUnitSingular} ${bundle.nextUnitNumber}"
                 },
                 style = TriackTypography.NumericMeta,
-                color = TriackColors.SubtleGraphite,
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun LibraryGridPosterTile(
+    bundle: MediaDetailBundle,
+    onOpenDetail: () -> Unit,
+    onOpenQuickSheet: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = TriackThemeTokens.palette
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .triackPressScale(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onOpenDetail,
+            ),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f),
+        ) {
+            EditorialPosterPlate(
+                title = bundle.media.title,
+                mediaType = bundle.media.mediaType,
+                posterUrl = bundle.media.posterUrl,
+                releaseYear = bundle.media.releaseYear,
+                creatorOrStudio = bundle.media.creatorOrStudio,
+                progressFraction = bundle.progressFraction,
+                progressColor = palette.accent,
+                cornerRadius = TriackShapes.PosterCorner,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            val moreInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xBF0B0B0D))
+                    .hairlineBorder(shape = CircleShape, color = Color.White.copy(alpha = 0.16f))
+                    .clickable(
+                        interactionSource = moreInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Quick actions for ${bundle.media.title}",
+                        onClick = onOpenQuickSheet,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Quick actions",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = bundle.media.title,
+                style = TriackTypography.CardTitleCompact,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = MediaNormalizer.formatProgressLine(bundle),
+                style = TriackTypography.NumericMeta,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LibraryCompactRow(
+    bundle: MediaDetailBundle,
+    onOpenDetail: () -> Unit,
+    onQuickNext: () -> Unit,
+    onOpenQuickSheet: () -> Unit,
+) {
+    val palette = TriackThemeTokens.palette
+    val rowInteraction = remember { MutableInteractionSource() }
+    val isDone = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = rowInteraction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onOpenDetail,
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        EditorialPosterPlate(
+            title = bundle.media.title,
+            mediaType = bundle.media.mediaType,
+            posterUrl = bundle.media.posterUrl,
+            releaseYear = bundle.media.releaseYear,
+            creatorOrStudio = bundle.media.creatorOrStudio,
+            cornerRadius = 6.dp,
+            modifier = Modifier
+                .width(38.dp)
+                .aspectRatio(2f / 3f),
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = bundle.media.title,
+                style = TriackTypography.CardTitleCompact,
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${bundle.media.mediaType.displayName} · ${MediaNormalizer.formatProgressLine(bundle)}",
+                style = TriackTypography.NumericMeta,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        val moreInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = moreInteraction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClickLabel = "Quick edit ${bundle.media.title}",
+                    onClick = onOpenQuickSheet,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = "Quick edit",
+                tint = palette.textTertiary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        if (!isDone) {
+            val plusInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+                    .triackPressScale(plusInteraction)
+                    .clip(TriackShapes.PillShape)
+                    .background(palette.elevated)
+                    .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+                    .clickable(
+                        interactionSource = plusInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Mark next ${bundle.activeUnitSingular} of ${bundle.media.title}",
+                        onClick = onQuickNext,
+                    )
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+1",
+                    style = TriackTypography.ChipLabel,
+                    color = palette.textPrimary,
+                )
+            }
         }
     }
 }
@@ -568,7 +1143,9 @@ private fun LibraryCollectionRow(
     animatedScope: androidx.compose.animation.AnimatedVisibilityScope?,
     onOpenDetail: () -> Unit,
     onQuickNext: () -> Unit,
+    onOpenQuickSheet: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
     val isDone = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit
 
@@ -581,20 +1158,18 @@ private fun LibraryCollectionRow(
                 role = Role.Button,
                 onClick = onOpenDetail,
             )
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val posterModifier = Modifier
-            .width(50.dp)
+            .width(60.dp)
             .aspectRatio(2f / 3f)
             .let { base ->
                 if (sharedScope != null && animatedScope != null) {
                     with(sharedScope) {
                         base.sharedElement(
-                            sharedContentState = rememberSharedContentState(
-                                key = "poster_${bundle.media.id}",
-                            ),
+                            sharedContentState = rememberSharedContentState(key = "poster_${bundle.media.id}"),
                             animatedVisibilityScope = animatedScope,
                             boundsTransform = TriackMotion.PosterBoundsTransform,
                         )
@@ -609,17 +1184,14 @@ private fun LibraryCollectionRow(
             mediaType = bundle.media.mediaType,
             posterUrl = bundle.media.posterUrl,
             releaseYear = bundle.media.releaseYear,
-            creatorOrStudio = com.triack.app.domain.model.MediaNormalizer.sanitizeCreator(
-                bundle.media.creatorOrStudio,
-            ),
-            compactFallback = true,
-            cornerRadius = 6.dp,
+            creatorOrStudio = bundle.media.creatorOrStudio,
+            cornerRadius = TriackShapes.PosterCorner,
             modifier = posterModifier,
         )
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -628,6 +1200,7 @@ private fun LibraryCollectionRow(
                 Text(
                     text = bundle.media.title,
                     style = TriackTypography.CardTitle,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -636,87 +1209,435 @@ private fun LibraryCollectionRow(
                     Icon(
                         imageVector = Icons.Rounded.Bookmark,
                         contentDescription = "Pinned",
-                        tint = TriackColors.ActionIvory,
+                        tint = palette.accent,
                         modifier = Modifier.size(13.dp),
                     )
                 }
             }
 
             Text(
-                text = com.triack.app.domain.model.MediaNormalizer.formatLibrarySubtitle(bundle),
+                text = MediaNormalizer.formatLibrarySubtitle(bundle),
                 style = TriackTypography.NumericMeta,
-                color = TriackColors.SubtleGraphite,
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LinearProgressIndicator(
+                progress = { bundle.progressFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = if (isDone) palette.success else palette.accent,
+                trackColor = palette.elevated,
+                strokeCap = StrokeCap.Round,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+
+            Text(
+                text = MediaNormalizer.formatProgressLine(bundle),
+                style = TriackTypography.NumericMeta.tabular,
+                color = if (isDone) palette.success else palette.textTertiary,
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val moreInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = moreInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClickLabel = "Quick progress for ${bundle.media.title}",
+                        onClick = onOpenQuickSheet,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "Quick actions",
+                    tint = palette.textTertiary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+
+            val nextInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
+                    .triackPressScale(nextInteraction, enabled = !isDone)
+                    .clip(TriackShapes.PillShape)
+                    .background(if (isDone) palette.elevated else palette.activePillBg)
+                    .clickable(
+                        interactionSource = nextInteraction,
+                        indication = LocalIndication.current,
+                        enabled = !isDone,
+                        role = Role.Button,
+                        onClickLabel = if (isDone) "Completed" else "Mark next ${bundle.activeUnitSingular}",
+                        onClick = onQuickNext,
+                    )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 if (isDone) {
                     Icon(
                         imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = TriackColors.JadeMint,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (bundle.status.rewatchCount > 1) {
-                            "Watched ${bundle.status.rewatchCount}×"
-                        } else {
-                            "Completed"
-                        },
-                        style = TriackTypography.NumericMeta,
-                        color = TriackColors.JadeMint,
+                        contentDescription = "Completed",
+                        tint = palette.success,
+                        modifier = Modifier.size(16.dp),
                     )
                 } else {
-                    TriackProgressRing(
-                        progress = bundle.progressFraction,
-                        activeColor = TriackColors.SignatureVolt,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = com.triack.app.domain.model.MediaNormalizer.formatProgressLine(bundle),
-                        style = TriackTypography.NumericMeta,
-                        color = TriackColors.ObsidianPearl,
-                    )
-                }
-            }
-        }
-
-        if (!bundle.isAtFinalUnit) {
-            val plusInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .triackPressScale(plusInteraction)
-                    .clip(TriackShapes.ControlShape)
-                    .clickable(
-                        interactionSource = plusInteraction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                        onClickLabel = "Advance ${bundle.media.title}",
-                        onClick = onQuickNext,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(TriackShapes.ChipShape)
-                        .background(TriackColors.InteractiveCard)
-                        .hairlineBorder(shape = TriackShapes.ChipShape)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
                     Text(
                         text = "+1",
                         style = TriackTypography.ChipLabel,
-                        color = TriackColors.ObsidianPearl,
+                        color = palette.activePillContent,
                     )
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun QuickLibraryProgressSheet(
+    bundle: MediaDetailBundle,
+    onDismiss: () -> Unit,
+    onApplyUnit: (Int) -> Unit,
+    onUpdateState: (TrackingState) -> Unit,
+    onToggleBookUnit: (BookTrackingUnit) -> Unit,
+    onOpenFullDetail: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
+) {
+    val palette = TriackThemeTokens.palette
+    val haptics = LocalTriackHaptics.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val maxUnit = bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 50, 999)
+    var draftUnit by rememberSaveable(bundle.media.id, bundle.status.currentUnit, bundle.status.bookUnitMode) {
+        mutableIntStateOf(bundle.status.currentUnit)
+    }
+    var directInput by rememberSaveable(bundle.media.id, bundle.status.currentUnit, bundle.status.bookUnitMode) {
+        mutableStateOf(bundle.status.currentUnit.toString())
+    }
+    var confirmRemoveOpen by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = palette.elevated,
+        contentColor = palette.textPrimary,
+        scrimColor = Color.Black.copy(alpha = 0.78f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 22.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = bundle.media.title,
+                    style = TriackTypography.SectionTitle,
+                    color = palette.textPrimary,
+                )
+                Text(
+                    text = MediaNormalizer.formatLibrarySubtitle(bundle),
+                    style = TriackTypography.NumericMeta,
+                    color = palette.textSecondary,
+                )
+            }
+
+            if (bundle.media.mediaType == MediaType.BOOK) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BookTrackingUnit.entries.forEach { unitMode ->
+                        val active = bundle.status.bookUnitMode == unitMode
+                        LibraryCompactFilterChip(
+                            label = "Track by ${unitMode.plural}",
+                            selected = active,
+                            onClick = {
+                                haptics.tick()
+                                onToggleBookUnit(unitMode)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            // Stepper + direct input
+            TonalPanel(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = TriackShapes.HeroCorner,
+                containerColor = palette.card,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val minusInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .triackPressScale(minusInteraction)
+                                .clip(CircleShape)
+                                .background(palette.elevated)
+                                .hairlineBorder(shape = CircleShape, color = palette.border)
+                                .clickable(
+                                    interactionSource = minusInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                    onClickLabel = "Decrease ${bundle.activeUnitSingular}",
+                                ) {
+                                    if (draftUnit > 0) {
+                                        haptics.tick()
+                                        draftUnit -= 1
+                                        directInput = draftUnit.toString()
+                                    } else {
+                                        haptics.reject()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease", tint = palette.textPrimary)
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            RollingNumberText(
+                                value = draftUnit,
+                                style = TriackTypography.BentoMetricMedium,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = bundle.effectiveTotalUnits?.let { "of $it ${bundle.activeUnitPlural.lowercase()}" }
+                                    ?: bundle.activeUnitPlural.lowercase(),
+                                style = TriackTypography.NumericMeta,
+                                color = palette.textSecondary,
+                            )
+                        }
+
+                        val plusInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .triackPressScale(plusInteraction)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                                .clickable(
+                                    interactionSource = plusInteraction,
+                                    indication = LocalIndication.current,
+                                    role = Role.Button,
+                                    onClickLabel = "Increase ${bundle.activeUnitSingular}",
+                                ) {
+                                    if (draftUnit < maxUnit) {
+                                        haptics.tick()
+                                        draftUnit += 1
+                                        directInput = draftUnit.toString()
+                                    } else {
+                                        haptics.reject()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Increase", tint = palette.onAccent)
+                        }
+                    }
+
+                    Slider(
+                        value = draftUnit.toFloat().coerceIn(0f, maxUnit.toFloat()),
+                        onValueChange = { raw ->
+                            val rounded = raw.roundToInt().coerceIn(0, maxUnit)
+                            if (rounded != draftUnit) {
+                                haptics.tick()
+                                draftUnit = rounded
+                                directInput = rounded.toString()
+                            }
+                        },
+                        valueRange = 0f..maxUnit.toFloat().coerceAtLeast(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.textPrimary,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.elevated,
+                        ),
+                    )
+
+                    OutlinedTextField(
+                        value = directInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit)
+                            directInput = digits
+                            digits.toIntOrNull()?.let { typed ->
+                                draftUnit = typed.coerceIn(0, maxUnit)
+                            }
+                        },
+                        label = { Text("Jump to ${bundle.activeUnitSingular}") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.textPrimary,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary,
+                            focusedLabelColor = palette.textPrimary,
+                            unfocusedLabelColor = palette.textSecondary,
+                            cursorColor = palette.accent,
+                        ),
+                    )
+                }
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TrackingState.entries.forEach { stateOption ->
+                    val selected = bundle.status.state == stateOption
+                    LibraryCompactFilterChip(
+                        label = stateOption.displayName,
+                        selected = selected,
+                        onClick = {
+                            haptics.tick()
+                            onUpdateState(stateOption)
+                        },
+                    )
+                }
+            }
+
+            val saveInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 50.dp)
+                    .triackPressScale(saveInteraction)
+                    .clip(TriackShapes.PillShape)
+                    .background(palette.activePillBg)
+                    .clickable(
+                        interactionSource = saveInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                    ) {
+                        haptics.confirm()
+                        onApplyUnit(draftUnit)
+                        onDismiss()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Save ${bundle.activeUnitSingular} $draftUnit",
+                    style = TriackTypography.ButtonLabel,
+                    color = palette.activePillContent,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val detailInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 46.dp)
+                        .clip(TriackShapes.ControlShape)
+                        .background(palette.card)
+                        .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
+                        .clickable(
+                            interactionSource = detailInteraction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = onOpenFullDetail,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Open Full Page",
+                        style = TriackTypography.ChipLabel,
+                        color = palette.textPrimary,
+                    )
+                }
+
+                val removeInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 46.dp)
+                        .clip(TriackShapes.ControlShape)
+                        .background(palette.destructive.copy(alpha = 0.14f))
+                        .hairlineBorder(
+                            shape = TriackShapes.ControlShape,
+                            color = palette.destructive.copy(alpha = 0.45f),
+                        )
+                        .clickable(
+                            interactionSource = removeInteraction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "Remove from Library",
+                        ) {
+                            haptics.reject()
+                            confirmRemoveOpen = true
+                        }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Remove from Library",
+                        tint = palette.destructive,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+
+    if (confirmRemoveOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveOpen = false },
+            containerColor = palette.elevated,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textSecondary,
+            title = { Text("Remove ${bundle.media.title}?", style = TriackTypography.SectionTitle) },
+            text = {
+                Text(
+                    "Removes this entry and its local watch or reading log from your Library. You can undo right after.",
+                    style = TriackTypography.Body,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRemoveOpen = false
+                        onRemoveFromLibrary()
+                    },
+                ) {
+                    Text("Remove", color = palette.destructive)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveOpen = false }) {
+                    Text("Cancel", color = palette.textPrimary)
+                }
+            },
+        )
     }
 }
 
@@ -726,40 +1647,69 @@ private fun LibraryFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val shape = TriackShapes.PillShape
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .triackPressScale(interaction)
             .clip(shape)
+            .background(if (selected) palette.activePillBg else palette.card)
+            .let { mod ->
+                if (selected) mod else mod.hairlineBorder(shape = shape, color = palette.border)
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .clip(shape)
-                .background(
-                    if (selected) TriackColors.ActionIvory
-                    else TriackColors.ElevatedSurface,
-                )
-                .let { mod ->
-                    if (selected) mod else mod.hairlineBorder(shape = shape)
-                }
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = TriackTypography.ChipLabel,
-                color = if (selected) TriackColors.VoidCanvas else TriackColors.MutedTitanium,
+        Text(
+            text = label,
+            style = TriackTypography.ChipLabel,
+            color = if (selected) palette.activePillContent else palette.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun LibraryCompactFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = TriackThemeTokens.palette
+    val shape = TriackShapes.PillShape
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 36.dp)
+            .triackPressScale(interaction)
+            .clip(shape)
+            .background(if (selected) palette.activePillBg else palette.card)
+            .let { mod ->
+                if (selected) mod else mod.hairlineBorder(shape = shape, color = palette.border)
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
             )
-        }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = TriackTypography.NumericMeta,
+            color = if (selected) palette.activePillContent else palette.textSecondary,
+            maxLines = 1,
+        )
     }
 }
 
@@ -767,8 +1717,9 @@ private fun LibraryFilterChip(
 @Composable
 private fun CustomMediaAddSheet(
     onDismiss: () -> Unit,
-    onCreate: (title: String, mediaType: MediaType, totalUnits: Int?, runtime: Int, genre: String) -> Unit,
+    onCreate: (title: String, mediaType: MediaType, totalUnits: Int?, runtime: Int, genre: String, posterUrl: String?) -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by rememberSaveable { mutableStateOf("") }
@@ -776,23 +1727,24 @@ private fun CustomMediaAddSheet(
     var totalUnitsRaw by rememberSaveable { mutableStateOf("12") }
     var runtimeRaw by rememberSaveable { mutableStateOf("24") }
     var genreRaw by rememberSaveable { mutableStateOf("Drama") }
+    var posterUrlRaw by rememberSaveable { mutableStateOf("") }
     val canSubmit = title.isNotBlank()
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = TriackColors.ObsidianPearl,
-        unfocusedBorderColor = TriackColors.Hairline,
-        focusedTextColor = TriackColors.ObsidianPearl,
-        unfocusedTextColor = TriackColors.ObsidianPearl,
-        focusedLabelColor = TriackColors.ObsidianPearl,
-        unfocusedLabelColor = TriackColors.MutedTitanium,
-        cursorColor = TriackColors.ChampagneAmber,
+        focusedBorderColor = palette.textPrimary,
+        unfocusedBorderColor = palette.border,
+        focusedTextColor = palette.textPrimary,
+        unfocusedTextColor = palette.textPrimary,
+        focusedLabelColor = palette.textPrimary,
+        unfocusedLabelColor = palette.textSecondary,
+        cursorColor = palette.accent,
     )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = TriackColors.ElevatedSurface,
-        contentColor = TriackColors.ObsidianPearl,
+        containerColor = palette.elevated,
+        contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.78f),
     ) {
         Column(
@@ -807,6 +1759,7 @@ private fun CustomMediaAddSheet(
             Text(
                 text = "Add Custom Title",
                 style = TriackTypography.SectionTitle,
+                color = palette.textPrimary,
             )
 
             OutlinedTextField(
@@ -824,11 +1777,15 @@ private fun CustomMediaAddSheet(
             ) {
                 MediaType.entries.forEach { type ->
                     LibraryFilterChip(
-                        label = type.displayName,
+                        label = mediaTypeFilterLabel(type),
                         selected = selectedType == type,
                         onClick = {
                             haptics.tick()
                             selectedType = type
+                            if (type == MediaType.BOOK && totalUnitsRaw == "12") {
+                                totalUnitsRaw = "320"
+                                runtimeRaw = "2"
+                            }
                         },
                     )
                 }
@@ -838,7 +1795,12 @@ private fun CustomMediaAddSheet(
                 OutlinedTextField(
                     value = totalUnitsRaw,
                     onValueChange = { totalUnitsRaw = it.filter(Char::isDigit) },
-                    label = { Text("Total ${selectedType.unitPlural}") },
+                    label = {
+                        Text(
+                            if (selectedType == MediaType.BOOK) "Total Pages"
+                            else "Total ${selectedType.unitPlural}",
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     colors = fieldColors,
@@ -864,6 +1826,16 @@ private fun CustomMediaAddSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            OutlinedTextField(
+                value = posterUrlRaw,
+                onValueChange = { posterUrlRaw = it },
+                label = { Text("Cover Image URL (Optional)") },
+                placeholder = { Text("https://...") },
+                singleLine = true,
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
             val createInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -871,10 +1843,7 @@ private fun CustomMediaAddSheet(
                     .defaultMinSize(minHeight = 52.dp)
                     .triackPressScale(interactionSource = createInteraction, enabled = canSubmit)
                     .clip(TriackShapes.PillShape)
-                    .background(
-                        if (canSubmit) TriackColors.ActionIvory
-                        else TriackColors.InteractiveCard,
-                    )
+                    .background(if (canSubmit) palette.activePillBg else palette.card)
                     .clickable(
                         interactionSource = createInteraction,
                         indication = LocalIndication.current,
@@ -888,6 +1857,7 @@ private fun CustomMediaAddSheet(
                             totalUnitsRaw.toIntOrNull(),
                             runtimeRaw.toIntOrNull() ?: 24,
                             genreRaw,
+                            posterUrlRaw.trim().takeIf { it.isNotEmpty() },
                         )
                     },
                 contentAlignment = Alignment.Center,
@@ -895,7 +1865,7 @@ private fun CustomMediaAddSheet(
                 Text(
                     text = "Add & Open Tracker",
                     style = TriackTypography.ButtonLabel,
-                    color = if (canSubmit) TriackColors.VoidCanvas else TriackColors.SubtleGraphite,
+                    color = if (canSubmit) palette.activePillContent else palette.textTertiary,
                 )
             }
 
@@ -903,3 +1873,16 @@ private fun CustomMediaAddSheet(
         }
     }
 }
+
+private fun mediaTypeFilterLabel(type: MediaType): String =
+    when (type) {
+        MediaType.MOVIE -> "Movies"
+        MediaType.TV -> "TV"
+        MediaType.ANIME -> "Anime"
+        MediaType.MANGA -> "Manga"
+        MediaType.MANHWA -> "Manhwa"
+        MediaType.DONGHUA -> "Donghua"
+        MediaType.COMIC -> "Comics"
+        MediaType.BOOK -> "Books"
+        MediaType.OTHER -> "Other"
+    }

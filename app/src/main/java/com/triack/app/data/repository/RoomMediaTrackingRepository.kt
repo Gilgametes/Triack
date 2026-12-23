@@ -11,8 +11,11 @@ import com.triack.app.data.local.entity.TrackingStatusEntity
 import com.triack.app.data.mapper.toBundle
 import com.triack.app.data.mapper.toDomain
 import com.triack.app.data.mapper.toEntity
+import com.triack.app.domain.model.BookTrackingUnit
+import com.triack.app.domain.model.DeletedMediaSnapshot
 import com.triack.app.domain.model.MediaDetailBundle
 import com.triack.app.domain.model.MediaItem
+import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.MediaSource
 import com.triack.app.domain.model.MediaType
 import com.triack.app.domain.model.TrackingActionSnapshot
@@ -135,6 +138,9 @@ class RoomMediaTrackingRepository @Inject constructor(
                 }
                 trackingDao.insertLogs(logs).toImmutableList()
             } else {
+                if (clampedUnit < currentEntity.currentUnit) {
+                    trackingDao.deleteLogsAboveUnit(mediaId, clampedUnit)
+                }
                 persistentListOf()
             }
 
@@ -264,6 +270,133 @@ class RoomMediaTrackingRepository @Inject constructor(
         }
     }
 
+    override suspend fun toggleEpisodeUnitAtomic(
+        mediaId: String,
+        unitNumber: Int,
+        seasonNumber: Int,
+        markUpToHere: Boolean,
+        nowEpochMillis: Long,
+    ): TrackingActionSnapshot {
+        if (markUpToHere) {
+            return markRangeAtomic(
+                mediaId = mediaId,
+                fromUnitInclusive = 1,
+                toUnitInclusive = unitNumber,
+                seasonNumber = seasonNumber,
+                nowEpochMillis = nowEpochMillis,
+            )
+        }
+        return withContext(ioDispatcher) {
+            database.withTransaction {
+                val media = requireNotNull(trackingDao.getMediaById(mediaId)) {
+                    "Media not found for id=$mediaId"
+                }
+                val currentEntity = trackingDao.getTrackingStatusByMediaId(mediaId)
+                    ?: TrackingStatusEntity(
+                        mediaId = mediaId,
+                        state = TrackingState.PLANNING,
+                        currentUnit = 0,
+                        currentSeason = 1,
+                        lastInteractedAtEpochMillis = nowEpochMillis,
+                    )
+                val previousStatus = currentEntity.toDomain()
+                val existingLogs = trackingDao.getLogsForMediaOnce(mediaId)
+                val existingUnitLogs = existingLogs.filter { it.unitNumber == unitNumber }
+                val isCurrentlyDone = unitNumber <= currentEntity.currentUnit || existingUnitLogs.isNotEmpty()
+
+                if (isCurrentlyDone) {
+                    trackingDao.deleteLogsForUnit(mediaId, unitNumber)
+                    val remainingMax = existingLogs
+                        .filter { it.unitNumber != unitNumber }
+                        .maxOfOrNull { it.unitNumber }
+                        ?: 0
+                    val nextCurrent = if (unitNumber <= currentEntity.currentUnit) {
+                        maxOf(remainingMax, (unitNumber - 1).coerceAtLeast(0))
+                            .coerceAtMost((currentEntity.currentUnit - 1).coerceAtLeast(0))
+                    } else {
+                        currentEntity.currentUnit
+                    }
+                    val nextState = when {
+                        nextCurrent == 0 -> TrackingState.PLANNING
+                        currentEntity.state == TrackingState.COMPLETED -> TrackingState.IN_PROGRESS
+                        else -> currentEntity.state
+                    }
+                    trackingDao.upsertTrackingStatus(
+                        currentEntity.copy(
+                            state = nextState,
+                            currentUnit = nextCurrent,
+                            currentSeason = seasonNumber.coerceAtLeast(1),
+                            completedAtEpochMillis = if (nextState == TrackingState.COMPLETED) {
+                                currentEntity.completedAtEpochMillis
+                            } else {
+                                null
+                            },
+                            lastInteractedAtEpochMillis = nowEpochMillis,
+                        ),
+                    )
+                    TrackingActionSnapshot(
+                        mediaId = mediaId,
+                        previousStatus = previousStatus,
+                        insertedLogIds = persistentListOf(),
+                        markedUnitsCount = 0,
+                        newCurrentUnit = nextCurrent,
+                        newState = nextState,
+                        didComplete = false,
+                    )
+                } else {
+                    val inserted = trackingDao.insertLogs(
+                        listOf(
+                            TrackingLogEntity(
+                                mediaId = mediaId,
+                                unitNumber = unitNumber,
+                                seasonNumber = seasonNumber.coerceAtLeast(1),
+                                unitsDelta = 1,
+                                runtimeMinutesSnapshot = media.unitRuntimeMinutes.coerceAtLeast(1),
+                                loggedAtEpochMillis = nowEpochMillis,
+                            ),
+                        ),
+                    ).toImmutableList()
+
+                    val effectiveMax = if (
+                        media.mediaType == MediaType.BOOK &&
+                        currentEntity.bookUnitMode == BookTrackingUnit.PAGES
+                    ) {
+                        media.totalPages ?: media.totalUnits
+                    } else {
+                        media.totalUnits
+                    }
+                    val newCurrent = maxOf(currentEntity.currentUnit, unitNumber)
+                        .let { effectiveMax?.let { cap -> it.coerceAtMost(cap) } ?: it }
+                    val didComplete = effectiveMax != null && newCurrent >= effectiveMax
+                    val nextState = when {
+                        didComplete -> TrackingState.COMPLETED
+                        newCurrent > 0 && currentEntity.state == TrackingState.PLANNING -> TrackingState.IN_PROGRESS
+                        else -> currentEntity.state
+                    }
+                    trackingDao.upsertTrackingStatus(
+                        currentEntity.copy(
+                            state = nextState,
+                            currentUnit = newCurrent,
+                            currentSeason = seasonNumber.coerceAtLeast(1),
+                            startedAtEpochMillis = currentEntity.startedAtEpochMillis ?: nowEpochMillis,
+                            completedAtEpochMillis = if (didComplete) nowEpochMillis else currentEntity.completedAtEpochMillis,
+                            lastInteractedAtEpochMillis = nowEpochMillis,
+                        ),
+                    )
+                    TrackingActionSnapshot(
+                        mediaId = mediaId,
+                        previousStatus = previousStatus,
+                        insertedLogIds = inserted,
+                        markedUnitsCount = 1,
+                        newCurrentUnit = newCurrent,
+                        newState = nextState,
+                        didComplete = didComplete,
+                    )
+                }
+            }
+        }
+    }
+
     override suspend fun rollbackTrackingAtomic(snapshot: TrackingActionSnapshot) {
         withContext(ioDispatcher) {
             database.withTransaction {
@@ -295,6 +428,165 @@ class RoomMediaTrackingRepository @Inject constructor(
                     lastInteractedAtEpochMillis = nowEpochMillis,
                 )
                 trackingDao.upsertTrackingStatus(updated)
+            }
+        }
+    }
+
+    override suspend fun updateMediaDetailsAtomic(
+        mediaId: String,
+        title: String,
+        totalUnits: Int?,
+        totalPages: Int?,
+        totalSeasons: Int?,
+        posterUrl: String?,
+        creatorOrStudio: String?,
+        nowEpochMillis: Long,
+    ): MediaItem = withContext(ioDispatcher) {
+        database.withTransaction {
+            val current = requireNotNull(trackingDao.getMediaById(mediaId)) {
+                "Media not found for id=$mediaId"
+            }
+            val updated = current.copy(
+                title = title.trim().ifEmpty { current.title },
+                totalUnits = totalUnits?.takeIf { it > 0 },
+                totalPages = totalPages?.takeIf { it > 0 },
+                totalSeasons = totalSeasons?.coerceAtLeast(1) ?: current.totalSeasons,
+                posterUrl = posterUrl?.trim()?.takeIf { it.isNotEmpty() },
+                creatorOrStudio = MediaNormalizer.sanitizeCreator(creatorOrStudio),
+            )
+            trackingDao.upsertMedia(updated)
+
+            trackingDao.getTrackingStatusByMediaId(mediaId)?.let { status ->
+                val effectiveCap = if (
+                    updated.mediaType == MediaType.BOOK &&
+                    status.bookUnitMode == BookTrackingUnit.PAGES
+                ) {
+                    updated.totalPages ?: updated.totalUnits
+                } else {
+                    updated.totalUnits
+                }
+                val clampedUnit = effectiveCap?.let { status.currentUnit.coerceAtMost(it) } ?: status.currentUnit
+                val didComplete = effectiveCap != null && clampedUnit >= effectiveCap
+                val nextState = when {
+                    didComplete -> TrackingState.COMPLETED
+                    status.state == TrackingState.COMPLETED && effectiveCap != null && clampedUnit < effectiveCap ->
+                        TrackingState.IN_PROGRESS
+                    else -> status.state
+                }
+                trackingDao.upsertTrackingStatus(
+                    status.copy(
+                        currentUnit = clampedUnit,
+                        state = nextState,
+                        lastInteractedAtEpochMillis = nowEpochMillis,
+                    ),
+                )
+            }
+            updated.toDomain()
+        }
+    }
+
+    override suspend fun setBookUnitModeAtomic(
+        mediaId: String,
+        unitMode: BookTrackingUnit,
+        nowEpochMillis: Long,
+    ) {
+        withContext(ioDispatcher) {
+            database.withTransaction {
+                val status = trackingDao.getTrackingStatusByMediaId(mediaId) ?: return@withTransaction
+                val media = trackingDao.getMediaById(mediaId)
+                val targetCap = if (unitMode == BookTrackingUnit.PAGES) {
+                    media?.totalPages ?: media?.totalUnits
+                } else {
+                    media?.totalUnits
+                }
+                val clampedUnit = targetCap?.let { status.currentUnit.coerceAtMost(it) } ?: status.currentUnit
+                trackingDao.upsertTrackingStatus(
+                    status.copy(
+                        bookUnitMode = unitMode,
+                        currentUnit = clampedUnit,
+                        lastInteractedAtEpochMillis = nowEpochMillis,
+                    ),
+                )
+            }
+        }
+    }
+
+    override suspend fun updateMovieWatchedAtomic(
+        mediaId: String,
+        watched: Boolean,
+        watchedAtEpochMillis: Long?,
+        rewatchCount: Int?,
+        nowEpochMillis: Long,
+    ) {
+        withContext(ioDispatcher) {
+            database.withTransaction {
+                val media = trackingDao.getMediaById(mediaId) ?: return@withTransaction
+                val status = trackingDao.getTrackingStatusByMediaId(mediaId) ?: return@withTransaction
+                val resolvedWatchedAt = watchedAtEpochMillis ?: status.completedAtEpochMillis ?: nowEpochMillis
+                val resolvedRewatches = (rewatchCount ?: status.rewatchCount).coerceAtLeast(0)
+                if (watched && trackingDao.getLogsForMediaOnce(mediaId).isEmpty()) {
+                    trackingDao.insertLog(
+                        TrackingLogEntity(
+                            mediaId = mediaId,
+                            unitNumber = 1,
+                            seasonNumber = 1,
+                            unitsDelta = 1,
+                            runtimeMinutesSnapshot = media.unitRuntimeMinutes.coerceAtLeast(1),
+                            loggedAtEpochMillis = resolvedWatchedAt,
+                        ),
+                    )
+                } else if (!watched) {
+                    trackingDao.deleteLogsAboveUnit(mediaId, 0)
+                }
+                trackingDao.upsertTrackingStatus(
+                    status.copy(
+                        state = if (watched) TrackingState.COMPLETED else TrackingState.PLANNING,
+                        currentUnit = if (watched) (media.totalUnits ?: 1) else 0,
+                        rewatchCount = resolvedRewatches,
+                        startedAtEpochMillis = if (watched) (status.startedAtEpochMillis ?: resolvedWatchedAt) else null,
+                        completedAtEpochMillis = if (watched) resolvedWatchedAt else null,
+                        lastInteractedAtEpochMillis = nowEpochMillis,
+                    ),
+                )
+            }
+        }
+    }
+
+    override suspend fun removeMediaAtomic(mediaId: String): DeletedMediaSnapshot? =
+        withContext(ioDispatcher) {
+            database.withTransaction {
+                val media = trackingDao.getMediaById(mediaId) ?: return@withTransaction null
+                val status = trackingDao.getTrackingStatusByMediaId(mediaId)?.toDomain()
+                    ?: TrackingStatus(mediaId = mediaId)
+                val logs = trackingDao.getLogsForMediaOnce(mediaId).map { it.toDomain() }.toImmutableList()
+                trackingDao.deleteMediaById(mediaId)
+                DeletedMediaSnapshot(
+                    media = media.toDomain(),
+                    status = status,
+                    logs = logs,
+                )
+            }
+        }
+
+    override suspend fun restoreDeletedMediaAtomic(snapshot: DeletedMediaSnapshot) {
+        withContext(ioDispatcher) {
+            database.withTransaction {
+                trackingDao.upsertMedia(snapshot.media.toEntity())
+                trackingDao.upsertTrackingStatus(snapshot.status.toEntity())
+                if (snapshot.logs.isNotEmpty()) {
+                    trackingDao.insertLogs(
+                        snapshot.logs.map { log ->
+                            TrackingLogEntity(
+                                mediaId = log.mediaId,
+                                unitNumber = log.unitNumber,
+                                seasonNumber = log.seasonNumber,
+                                unitsDelta = log.unitsDelta,
+                                runtimeMinutesSnapshot = log.runtimeMinutesSnapshot,
+                                loggedAtEpochMillis = log.loggedAtEpochMillis,
+                            )
+                        },
+                    )
+                }
             }
         }
     }

@@ -24,10 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Icon
@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.triack.app.core.designsystem.components.TonalPanel
+import com.triack.app.core.designsystem.components.FrostedGlassCard
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.haptics.TriackHaptics
@@ -49,7 +49,9 @@ import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaDetailBundle
+import com.triack.app.domain.model.MediaType
 import com.triack.app.presentation.detail.SeasonGroupUi
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
@@ -59,36 +61,140 @@ fun LazyListScope.adaptiveMediaTrackerSection(
     seasons: ImmutableList<SeasonGroupUi>,
     loggedUnitsSet: ImmutableSet<Int>,
     chapterAnchorUnit: Int?,
+    markUpToModeEnabled: Boolean,
     accentColor: Color,
     haptics: TriackHaptics,
     onToggleSeason: (Int) -> Unit,
+    onToggleMarkUpToMode: () -> Unit,
     onMarkEpisode: (unitNumber: Int, seasonNumber: Int) -> Unit,
+    onMarkEpisodesUpTo: (unitNumber: Int, seasonNumber: Int) -> Unit,
     onSelectChapterCell: (Int) -> Unit,
     onClearAnchor: () -> Unit,
+    onEditEpisodeCount: () -> Unit,
     reducedMotion: Boolean = false,
 ) {
+    val isMovie = bundle.media.mediaType == MediaType.MOVIE
+    val isBookPagesMode = bundle.media.mediaType == MediaType.BOOK &&
+        bundle.status.bookUnitMode == BookTrackingUnit.PAGES
+
+    if (isMovie) {
+        return
+    }
+
     if (bundle.media.mediaType.isEpisodicScreen) {
         item(
             key = "section_header_episodic",
             contentType = "section_header",
         ) {
-            Text(
-                text = "Episodes & Sessions",
-                style = TriackTypography.SectionTitle,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Episode Checklist",
+                        style = TriackTypography.SectionTitle,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = if (markUpToModeEnabled) {
+                            "Tap an episode to mark all up to it"
+                        } else {
+                            "Tap to toggle individual episodes"
+                        },
+                        style = TriackTypography.NumericMeta,
+                        color = Color.White.copy(alpha = 0.65f),
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val upToInteraction = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 38.dp)
+                            .clip(TriackShapes.PillShape)
+                            .background(
+                                if (markUpToModeEnabled) TriackColors.SignatureVolt else Color.White.copy(alpha = 0.10f),
+                            )
+                            .hairlineBorder(
+                                shape = TriackShapes.PillShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                            )
+                            .clickable(
+                                interactionSource = upToInteraction,
+                                indication = LocalIndication.current,
+                                role = Role.Button,
+                                onClickLabel = "Toggle mark all up to here mode",
+                            ) {
+                                haptics.tick()
+                                onToggleMarkUpToMode()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = null,
+                            tint = if (markUpToModeEnabled) Color(0xFF0A0A0A) else Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Up To Here",
+                            style = TriackTypography.NumericMeta,
+                            color = if (markUpToModeEnabled) Color(0xFF0A0A0A) else Color.White,
+                        )
+                    }
+
+                    val editCountInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 38.dp)
+                            .clip(TriackShapes.PillShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .hairlineBorder(
+                                shape = TriackShapes.PillShape,
+                                color = Color.White.copy(alpha = 0.14f),
+                            )
+                            .clickable(
+                                interactionSource = editCountInteraction,
+                                indication = LocalIndication.current,
+                                role = Role.Button,
+                                onClickLabel = "Edit total count",
+                            ) {
+                                haptics.tick()
+                                onEditEpisodeCount()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Edit Count",
+                            style = TriackTypography.NumericMeta,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
         }
 
         item(
             key = "seasons_grouped_container",
             contentType = "season_grouped_panel",
         ) {
-            TonalPanel(
+            FrostedGlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
-                cornerRadius = TriackShapes.CardCorner,
-                containerColor = TriackColors.ElevatedSurface,
+                cornerRadius = TriackShapes.HeroCorner,
+                containerColor = Color(0xB8141418),
+                borderColor = Color.White.copy(alpha = 0.12f),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     seasons.forEachIndexed { sIdx, season ->
@@ -115,22 +221,41 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                                 Text(
                                     text = season.title,
                                     style = TriackTypography.CardTitle,
+                                    color = Color.White,
                                 )
                                 Text(
-                                    text = "${bundle.media.mediaType.unitPlural} ${season.startUnit}–${season.endUnit}",
+                                    text = "${bundle.activeUnitPlural} ${season.startUnit}–${season.endUnit}",
                                     style = TriackTypography.NumericMeta,
-                                    color = TriackColors.SubtleGraphite,
+                                    color = Color.White.copy(alpha = 0.62f),
                                 )
                             }
-                            Icon(
-                                imageVector = if (season.isExpanded) {
-                                    Icons.Rounded.ExpandLess
-                                } else {
-                                    Icons.Rounded.ExpandMore
-                                },
-                                contentDescription = null,
-                                tint = TriackColors.MutedTitanium,
-                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val doneInSeason = (season.startUnit..season.endUnit).count { unit ->
+                                    unit <= bundle.status.currentUnit || unit in loggedUnitsSet
+                                }
+                                Text(
+                                    text = "$doneInSeason/${season.episodeCount}",
+                                    style = TriackTypography.NumericMeta.tabular,
+                                    color = if (doneInSeason >= season.episodeCount) {
+                                        TriackColors.SignatureVolt
+                                    } else {
+                                        Color.White.copy(alpha = 0.72f)
+                                    },
+                                )
+                                Icon(
+                                    imageVector = if (season.isExpanded) {
+                                        Icons.Rounded.ExpandLess
+                                    } else {
+                                        Icons.Rounded.ExpandMore
+                                    },
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.72f),
+                                )
+                            }
                         }
 
                         AnimatedVisibility(
@@ -146,116 +271,123 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                                 shrinkVertically(TriackMotion.snapSpring()) + fadeOut()
                             },
                         ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                for (unit in season.startUnit..season.endUnit) {
-                                    TriackHairlineDivider(
-                                        modifier = Modifier.padding(start = 52.dp, end = 16.dp),
-                                    )
-                                    val isDone = unit <= bundle.status.currentUnit || unit in loggedUnitsSet
-                                    val isNext = unit == bundle.nextUnitNumber
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TriackHairlineDivider(color = Color.White.copy(alpha = 0.08f))
+
+                                val seasonUnits = (season.startUnit..season.endUnit).toList()
+                                val chunked = seasonUnits.chunked(5)
+                                chunked.forEach { rowUnits ->
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .background(
-                                                if (isNext) TriackColors.InteractiveCard
-                                                else Color.Transparent,
-                                            )
-                                            .clickable(
-                                                role = Role.Button,
-                                                onClickLabel = "Mark ${bundle.media.mediaType.unitSingular} $unit",
-                                            ) {
-                                                haptics.confirm()
-                                                onMarkEpisode(unit, season.seasonNumber)
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(24.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        when {
-                                                            isDone -> TriackColors.JadeMint.copy(alpha = 0.18f)
-                                                            isNext -> TriackColors.ChampagneAmber.copy(alpha = 0.22f)
-                                                            else -> TriackColors.InteractiveCard
+                                        for (slot in 0 until 5) {
+                                            val unit = rowUnits.getOrNull(slot)
+                                            if (unit == null) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            } else {
+                                                val isDone = unit <= bundle.status.currentUnit || unit in loggedUnitsSet
+                                                val isNext = unit == bundle.nextUnitNumber
+                                                val cellShape = TriackShapes.ChipShape
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .defaultMinSize(minHeight = 46.dp)
+                                                        .aspectRatio(1.18f)
+                                                        .clip(cellShape)
+                                                        .background(
+                                                            when {
+                                                                isDone -> TriackColors.SignatureVolt.copy(alpha = 0.18f)
+                                                                isNext -> Color.White
+                                                                else -> Color.White.copy(alpha = 0.07f)
+                                                            },
+                                                        )
+                                                        .hairlineBorder(
+                                                            shape = cellShape,
+                                                            color = when {
+                                                                isDone -> TriackColors.SignatureVolt.copy(alpha = 0.45f)
+                                                                else -> Color.White.copy(alpha = 0.12f)
+                                                            },
+                                                        )
+                                                        .clickable(
+                                                            role = Role.Button,
+                                                            onClickLabel = "Toggle ${bundle.activeUnitSingular} $unit",
+                                                        ) {
+                                                            haptics.confirm()
+                                                            onMarkEpisode(unit, season.seasonNumber)
                                                         },
-                                                    ),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                if (isDone) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        tint = TriackColors.JadeMint,
-                                                        modifier = Modifier.size(14.dp),
-                                                    )
-                                                } else {
-                                                    Text(
-                                                        text = unit.toString(),
-                                                        style = TriackTypography.NumericMeta,
-                                                        color = if (isNext) {
-                                                            TriackColors.ChampagneAmber
-                                                        } else {
-                                                            TriackColors.SubtleGraphite
-                                                        },
-                                                    )
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                        if (isDone) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Check,
+                                                                contentDescription = null,
+                                                                tint = TriackColors.SignatureVolt,
+                                                                modifier = Modifier.size(12.dp),
+                                                            )
+                                                        }
+                                                        Text(
+                                                            text = unit.toString(),
+                                                            style = TriackTypography.NumericMeta.tabular.copy(
+                                                                fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                                                            ),
+                                                            color = when {
+                                                                isNext && !isDone -> Color(0xFF0A0A0A)
+                                                                isDone -> TriackColors.SignatureVolt
+                                                                else -> Color.White.copy(alpha = 0.85f)
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             }
-
-                                            Text(
-                                                text = "${bundle.media.mediaType.unitSingular} $unit",
-                                                style = TriackTypography.CardTitleCompact.tabular,
-                                                color = if (isDone) {
-                                                    TriackColors.MutedTitanium
-                                                } else {
-                                                    TriackColors.ObsidianPearl
-                                                },
-                                            )
-                                        }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Text(
-                                                text = "${bundle.media.unitRuntimeMinutes}m",
-                                                style = TriackTypography.NumericMeta,
-                                                color = TriackColors.SubtleGraphite,
-                                            )
-                                            Text(
-                                                text = when {
-                                                    isDone -> "Logged"
-                                                    isNext -> "Up Next"
-                                                    else -> "Mark"
-                                                },
-                                                style = TriackTypography.NumericMeta.copy(fontWeight = FontWeight.SemiBold),
-                                                color = when {
-                                                    isDone -> TriackColors.JadeMint
-                                                    isNext -> TriackColors.ChampagneAmber
-                                                    else -> TriackColors.MutedTitanium
-                                                },
-                                            )
                                         }
                                     }
+                                }
+
+                                val finishSeasonInteraction = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 40.dp)
+                                        .clip(TriackShapes.PillShape)
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .hairlineBorder(
+                                            shape = TriackShapes.PillShape,
+                                            color = Color.White.copy(alpha = 0.12f),
+                                        )
+                                        .clickable(
+                                            interactionSource = finishSeasonInteraction,
+                                            indication = LocalIndication.current,
+                                            role = Role.Button,
+                                        ) {
+                                            haptics.confirm()
+                                            onMarkEpisodesUpTo(season.endUnit, season.seasonNumber)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "Mark all up to ${bundle.activeUnitSingular} ${season.endUnit}",
+                                        style = TriackTypography.NumericMeta,
+                                        color = Color.White,
+                                    )
                                 }
                             }
                         }
 
                         if (sIdx < seasons.lastIndex) {
-                            TriackHairlineDivider()
+                            TriackHairlineDivider(color = Color.White.copy(alpha = 0.08f))
                         }
                     }
                 }
             }
         }
-    } else {
+    } else if (!isBookPagesMode) {
         item(
             key = "section_header_chapters",
             contentType = "section_header",
@@ -269,8 +401,9 @@ fun LazyListScope.adaptiveMediaTrackerSection(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = bundle.media.mediaType.unitPlural,
+                        text = bundle.activeUnitPlural,
                         style = TriackTypography.SectionTitle,
+                        color = Color.White,
                     )
                     Text(
                         text = if (chapterAnchorUnit != null) {
@@ -279,7 +412,7 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                             "Tap one cell to anchor, second to mark range"
                         },
                         style = TriackTypography.NumericMeta,
-                        color = TriackColors.SubtleGraphite,
+                        color = Color.White.copy(alpha = 0.65f),
                     )
                 }
 
@@ -287,10 +420,10 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                     val cancelInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 42.dp)
                             .clip(TriackShapes.PillShape)
-                            .background(TriackColors.InteractiveCard)
-                            .hairlineBorder(shape = TriackShapes.PillShape)
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .hairlineBorder(shape = TriackShapes.PillShape, color = Color.White.copy(alpha = 0.14f))
                             .clickable(
                                 interactionSource = cancelInteraction,
                                 indication = LocalIndication.current,
@@ -307,14 +440,14 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = null,
-                                tint = TriackColors.ObsidianPearl,
+                                tint = Color.White,
                                 modifier = Modifier.size(14.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Cancel",
                                 style = TriackTypography.NumericMeta,
-                                color = TriackColors.ObsidianPearl,
+                                color = Color.White,
                             )
                         }
                     }
@@ -322,7 +455,7 @@ fun LazyListScope.adaptiveMediaTrackerSection(
             }
         }
 
-        val totalChapters = (bundle.media.totalUnits ?: maxOf(bundle.status.currentUnit + 25, 40))
+        val totalChapters = (bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 25, 40))
             .coerceIn(1, 500)
         val rowCount = (totalChapters + 4) / 5
 
@@ -350,27 +483,24 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
+                                .defaultMinSize(minHeight = 46.dp)
                                 .aspectRatio(1.22f)
                                 .clip(cellShape)
                                 .background(
                                     when {
-                                        isAnchor -> TriackColors.ChampagneAmber
-                                        isNext -> TriackColors.ActionIvory
-                                        isLogged -> TriackColors.ChampagneAmber.copy(alpha = 0.14f)
-                                        else -> TriackColors.ElevatedSurface
+                                        isAnchor -> TriackColors.SignatureVolt
+                                        isNext -> Color.White
+                                        isLogged -> TriackColors.SignatureVolt.copy(alpha = 0.16f)
+                                        else -> Color(0xAD141418)
                                     },
                                 )
-                                .let { mod ->
-                                    if (!isAnchor && !isNext && !isLogged) {
-                                        mod.hairlineBorder(shape = cellShape)
-                                    } else {
-                                        mod
-                                    }
-                                }
+                                .hairlineBorder(
+                                    shape = cellShape,
+                                    color = if (isLogged) TriackColors.SignatureVolt.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.12f),
+                                )
                                 .clickable(
                                     role = Role.Button,
-                                    onClickLabel = "${bundle.media.mediaType.unitSingular} $unit",
+                                    onClickLabel = "${bundle.activeUnitSingular} $unit",
                                 ) {
                                     if (chapterAnchorUnit != null && chapterAnchorUnit != unit) {
                                         haptics.confirm()
@@ -387,9 +517,9 @@ fun LazyListScope.adaptiveMediaTrackerSection(
                                     fontWeight = if (isAnchor || isNext) FontWeight.Bold else FontWeight.Medium,
                                 ),
                                 color = when {
-                                    isAnchor || isNext -> TriackColors.VoidCanvas
-                                    isLogged -> accentColor.takeIf { it != Color.Transparent } ?: TriackColors.ChampagneAmber
-                                    else -> TriackColors.MutedTitanium
+                                    isAnchor || isNext -> Color(0xFF0A0A0A)
+                                    isLogged -> TriackColors.SignatureVolt
+                                    else -> Color.White.copy(alpha = 0.85f)
                                 },
                             )
                         }
