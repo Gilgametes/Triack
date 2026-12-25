@@ -1,5 +1,7 @@
 package com.triack.app.presentation.detail.components
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,11 +55,14 @@ import androidx.compose.ui.unit.dp
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.MediaDetailBundle
 import com.triack.app.domain.model.TrackingState
@@ -75,6 +81,7 @@ fun PrecisionStepperSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxUnit = bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 100, 999)
     var draftUnit by rememberSaveable(bundle.status.currentUnit, bundle.status.bookUnitMode) {
@@ -91,6 +98,7 @@ fun PrecisionStepperSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.elevated,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.78f),
@@ -98,6 +106,9 @@ fun PrecisionStepperSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
@@ -138,6 +149,7 @@ fun PrecisionStepperSheet(
                             modifier = Modifier
                                 .size(48.dp)
                                 .triackPressScale(decreaseInteraction)
+                                .triackFocusRing(shape = CircleShape)
                                 .clip(CircleShape)
                                 .background(palette.elevated)
                                 .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -179,6 +191,7 @@ fun PrecisionStepperSheet(
                             modifier = Modifier
                                 .size(48.dp)
                                 .triackPressScale(increaseInteraction)
+                                .triackFocusRing(shape = CircleShape)
                                 .clip(CircleShape)
                                 .background(palette.accent)
                                 .clickable(
@@ -256,6 +269,7 @@ fun PrecisionStepperSheet(
                             .weight(1f)
                             .defaultMinSize(minHeight = 46.dp)
                             .triackPressScale(interaction)
+                            .triackFocusRing(shape = TriackShapes.ControlShape)
                             .clip(TriackShapes.ControlShape)
                             .background(palette.card)
                             .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
@@ -298,6 +312,7 @@ fun PrecisionStepperSheet(
                             modifier = Modifier
                                 .defaultMinSize(minHeight = 44.dp)
                                 .triackPressScale(interaction)
+                                .triackFocusRing(shape = TriackShapes.PillShape)
                                 .clip(TriackShapes.PillShape)
                                 .background(
                                     if (selected) palette.activePillBg else palette.card,
@@ -375,6 +390,7 @@ fun PrecisionStepperSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
                     .triackPressScale(commitInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(palette.activePillBg)
                     .clickable(

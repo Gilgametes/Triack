@@ -1,6 +1,13 @@
 package com.triack.app.presentation.dashboard.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,12 +26,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.triack.app.core.designsystem.components.TonalPanel
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.WeeklyActivityPoint
 import kotlin.math.ceil
@@ -39,6 +50,7 @@ fun WeeklyActivityChartCard(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
     val weeklyTotal = remember(points) { points.sumOf { it.totalUnits } }
     val maxUnits = remember(points) { (points.maxOfOrNull { it.totalUnits } ?: 1).coerceAtLeast(1) }
@@ -69,13 +81,25 @@ fun WeeklyActivityChartCard(
                         style = TriackTypography.CardTitle,
                         color = palette.textPrimary,
                     )
-                    Text(
-                        text = highlighted?.let { day ->
-                            "${day.dayLabel} · ${day.totalUnits} logged · ${day.totalMinutes}m"
-                        } ?: "Last 7 days activity",
-                        style = TriackTypography.NumericMeta,
-                        color = if (highlighted != null) palette.accent else palette.textSecondary,
-                    )
+                    AnimatedContent(
+                        targetState = highlighted,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(TriackMotion.snapSpring()) togetherWith fadeOut(TriackMotion.snapSpring())
+                            }
+                        },
+                        label = "weeklyCadenceReadout",
+                    ) { day ->
+                        Text(
+                            text = day?.let { d ->
+                                "${d.dayLabel} · ${d.totalUnits} logged · ${d.totalMinutes}m"
+                            } ?: "Last 7 days activity",
+                            style = TriackTypography.NumericMeta,
+                            color = if (day != null) palette.accent else palette.textSecondary,
+                        )
+                    }
                 }
 
                 Text(
@@ -106,6 +130,22 @@ fun WeeklyActivityChartCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(104.dp)
+                        .triackFocusRing(shape = TriackShapes.ControlShape)
+                        .focusable()
+                        .triackDirectionalKeys(
+                            onPrevious = {
+                                val current = selectedDayIndex ?: points.lastIndex
+                                val prev = (current - 1 + points.size) % points.size
+                                haptics.tick()
+                                onSelectDay(prev)
+                            },
+                            onNext = {
+                                val current = selectedDayIndex ?: -1
+                                val next = (current + 1) % points.size
+                                haptics.tick()
+                                onSelectDay(next)
+                            },
+                        )
                         .pointerInput(points) {
                             detectTapGestures { offset ->
                                 if (points.isEmpty()) return@detectTapGestures

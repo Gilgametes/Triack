@@ -1,5 +1,8 @@
 package com.triack.app.core.designsystem.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,15 +10,25 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,12 +38,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
+import com.triack.app.core.designsystem.theme.TriackTypography
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
+import kotlinx.coroutines.delay
 
 fun Modifier.hairlineBorder(
     shape: Shape = TriackShapes.CardShape,
@@ -207,5 +228,132 @@ fun FloatingGlassNavigationPill(
             verticalAlignment = Alignment.CenterVertically,
             content = content,
         )
+    }
+}
+
+@Composable
+fun SlidingSegmentedPillBar(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = TriackThemeTokens.palette.elevated,
+    indicatorColor: Color = TriackThemeTokens.palette.activePillBg,
+    selectedTextColor: Color = TriackThemeTokens.palette.activePillContent,
+    unselectedTextColor: Color = TriackThemeTokens.palette.textSecondary,
+    borderColor: Color = TriackThemeTokens.palette.border,
+) {
+    if (labels.isEmpty()) return
+    val palette = TriackThemeTokens.palette
+    val reducedMotion = LocalReducedMotion.current
+    val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(TriackShapes.PillShape)
+            .background(containerColor)
+            .hairlineBorder(shape = TriackShapes.PillShape, color = borderColor)
+            .triackDirectionalKeys(
+                onPrevious = {
+                    val prev = (safeIndex - 1 + labels.size) % labels.size
+                    onSelectIndex(prev)
+                },
+                onNext = {
+                    val next = (safeIndex + 1) % labels.size
+                    onSelectIndex(next)
+                },
+            )
+            .padding(3.dp),
+    ) {
+        val slotWidth = maxWidth / labels.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * safeIndex,
+            animationSpec = if (reducedMotion) snap() else TriackMotion.dockIndicatorSpring(),
+            label = "segmentedPillOffset",
+        )
+
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .width(slotWidth)
+                .height(36.dp)
+                .clip(TriackShapes.PillShape)
+                .background(indicatorColor),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val isSelected = idx == safeIndex
+                val interaction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(TriackShapes.PillShape)
+                        .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+                        .selectable(
+                            selected = isSelected,
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Tab,
+                            onClick = { onSelectIndex(idx) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = TriackTypography.NumericMeta,
+                        color = if (isSelected) selectedTextColor else unselectedTextColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun EditorialRevealItem(
+    index: Int,
+    key: Any? = Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    if (reducedMotion) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+    var visible by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) {
+        val delayMs = TriackMotion.staggerDelayMs(index, false)
+        if (delayMs > 0) delay(delayMs.toLong())
+        visible = true
+    }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = TriackMotion.smoothSettleSpring(),
+        label = "revealAlpha",
+    )
+    val offsetY by animateDpAsState(
+        targetValue = if (visible) 0.dp else 10.dp,
+        animationSpec = TriackMotion.smoothSettleSpring(),
+        label = "revealOffsetY",
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            this.alpha = alpha
+            translationY = offsetY.toPx()
+        },
+    ) {
+        content()
     }
 }

@@ -1,6 +1,9 @@
 package com.triack.app.presentation.detail
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,7 +46,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -65,6 +71,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,15 +84,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +117,8 @@ import com.triack.app.core.designsystem.components.FrostedGlassCard
 import com.triack.app.core.designsystem.components.PosterPaletteExtractor
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
+import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
+import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
@@ -108,6 +130,7 @@ import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaDetailBundle
@@ -194,12 +217,70 @@ fun MediaDetailScreen(
     val haptics = LocalTriackHaptics.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val density = LocalDensity.current
     val listState = rememberLazyListState()
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
     val reducedMotion = LocalReducedMotion.current
     var showRemoveConfirmDialog by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+
+    val dismissThresholdPx = with(density) { 112.dp.toPx() }
+    val dismissDragY = remember { Animatable(0f) }
+    var dismissTriggered by remember { mutableStateOf(false) }
+
+    val dismissNestedScroll = remember(dismissThresholdPx, reducedMotion) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (reducedMotion || dismissTriggered) return Offset.Zero
+                if (dismissDragY.value > 0f && available.y < 0f) {
+                    val nextY = (dismissDragY.value + available.y).coerceAtLeast(0f)
+                    val deltaY = nextY - dismissDragY.value
+                    scope.launch { dismissDragY.snapTo(nextY) }
+                    return Offset(0f, deltaY)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (reducedMotion || dismissTriggered) return Offset.Zero
+                val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                if (atTop && source == NestedScrollSource.UserInput && available.y > 0f) {
+                    val nextY = (dismissDragY.value + available.y * 0.62f)
+                        .coerceIn(0f, dismissThresholdPx * 2.2f)
+                    scope.launch { dismissDragY.snapTo(nextY) }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (reducedMotion || dismissTriggered || dismissDragY.value <= 0f) return Velocity.Zero
+                val shouldDismiss = dismissDragY.value >= dismissThresholdPx ||
+                    (dismissDragY.value > 40f && available.y > 900f)
+                if (shouldDismiss) {
+                    dismissTriggered = true
+                    haptics.tick()
+                    onNavigateBack()
+                    return available
+                } else {
+                    dismissDragY.animateTo(0f, TriackMotion.smoothSettleSpring())
+                    return Velocity.Zero
+                }
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (!reducedMotion && !dismissTriggered && dismissDragY.value > 0f) {
+                    dismissDragY.animateTo(0f, TriackMotion.smoothSettleSpring())
+                }
+                return Velocity.Zero
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color(0xFF0A0A0C),
@@ -229,6 +310,7 @@ fun MediaDetailScreen(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
                                 .triackPressScale(undoInteraction)
+                                .triackFocusRing(shape = TriackShapes.ChipShape)
                                 .clip(TriackShapes.ChipShape)
                                 .clickable(
                                     interactionSource = undoInteraction,
@@ -254,7 +336,16 @@ fun MediaDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0A0A0C)),
+                .background(Color(0xFF0A0A0C))
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                        haptics.tick()
+                        onNavigateBack()
+                        true
+                    } else {
+                        false
+                    }
+                },
         ) {
             when {
                 uiState.isLoading -> {
@@ -387,149 +478,208 @@ fun MediaDetailScreen(
                         TriackColors.SignatureVolt
                     }
                     val atmosphereModel = media.posterUrl ?: media.backdropUrl
-
-                    // Full-screen blurred cover atmosphere ONLY on Title Detail
-                    if (!atmosphereModel.isNullOrBlank()) {
-                        AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(atmosphereModel)
-                                .build(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .blur(44.dp),
-                        )
+                    val showPinnedHeader by remember {
+                        derivedStateOf {
+                            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 300
+                        }
                     }
-                    AmbientPosterGlow(
-                        palette = uiState.ambientPalette,
-                        modifier = Modifier.fillMaxSize(),
-                        intensity = 0.28f,
+                    val pinnedHeaderAlpha by animateFloatAsState(
+                        targetValue = if (showPinnedHeader) 1f else 0f,
+                        animationSpec = if (reducedMotion) snap() else TriackMotion.smoothSettleSpring(),
+                        label = "detailPinnedHeaderAlpha",
                     )
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color(0xB30A0A0E),
-                                    0.45f to Color(0xCC0A0A0E),
-                                    1f to Color(0xEB07070A),
+                            .nestedScroll(dismissNestedScroll)
+                            .graphicsLayer {
+                                if (!reducedMotion && dismissDragY.value > 0f) {
+                                    translationY = dismissDragY.value
+                                    val dragFraction = (dismissDragY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
+                                    val s = 1f - (dragFraction * 0.05f)
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            }
+                            .clip(
+                                RoundedCornerShape(
+                                    if (reducedMotion || dismissDragY.value <= 0.5f) {
+                                        0.dp
+                                    } else {
+                                        ((dismissDragY.value / dismissThresholdPx) * 28f).coerceIn(0f, 28f).dp
+                                    },
                                 ),
                             ),
-                    )
-
-                    val heroBackdropModel = media.backdropUrl ?: media.posterUrl
-                    var synopsisExpanded by rememberSaveable(media.id) { mutableStateOf(false) }
-
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 110.dp),
                     ) {
-                        item(key = "hero_stage", contentType = "hero_stage") {
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(276.dp)
-                                        .let { mod ->
-                                            if (reducedMotion) {
-                                                mod
-                                            } else {
-                                                mod.graphicsLayer {
-                                                    val offset = if (listState.firstVisibleItemIndex == 0) {
-                                                        listState.firstVisibleItemScrollOffset.toFloat()
-                                                    } else {
-                                                        300f
-                                                    }
-                                                    translationY = -(offset * 0.20f)
-                                                    alpha = (1f - (offset / 520f)).coerceIn(0f, 1f)
-                                                }
-                                            }
-                                        },
-                                ) {
-                                    if (!heroBackdropModel.isNullOrBlank()) {
-                                        val isBanner = !media.backdropUrl.isNullOrBlank()
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(heroBackdropModel)
-                                                .build(),
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .let { m -> if (isBanner) m else m.blur(18.dp) },
-                                        )
-                                    }
+                        // Full-screen blurred cover atmosphere ONLY on Title Detail
+                        if (!atmosphereModel.isNullOrBlank()) {
+                            AsyncImage(
+                                model = ImageRequest.Builder(context)
+                                    .data(atmosphereModel)
+                                    .build(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .blur(44.dp),
+                            )
+                        }
+                        AmbientPosterGlow(
+                            palette = uiState.ambientPalette,
+                            modifier = Modifier.fillMaxSize(),
+                            intensity = 0.28f,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color(0xB30A0A0E),
+                                        0.45f to Color(0xCC0A0A0E),
+                                        1f to Color(0xEB07070A),
+                                    ),
+                                ),
+                        )
+
+                        val heroBackdropModel = media.backdropUrl ?: media.posterUrl
+                        var synopsisExpanded by rememberSaveable(media.id) { mutableStateOf(false) }
+
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 110.dp),
+                        ) {
+                            item(key = "hero_stage", contentType = "hero_stage") {
+                                Box(modifier = Modifier.fillMaxWidth()) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    0f to Color.Black.copy(alpha = 0.24f),
-                                                    0.6f to Color.Black.copy(alpha = 0.68f),
-                                                    1f to Color.Transparent,
-                                                ),
-                                            ),
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .windowInsetsPadding(WindowInsets.statusBars)
-                                        .padding(top = 66.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalAlignment = Alignment.Bottom,
-                                ) {
-                                    val posterModifier = Modifier
-                                        .width(114.dp)
-                                        .aspectRatio(2f / 3f)
-                                        .let { base ->
-                                            if (!reducedMotion && sharedScope != null && animatedScope != null) {
-                                                with(sharedScope) {
-                                                    base.sharedElement(
-                                                        sharedContentState = rememberSharedContentState(
-                                                            key = "poster_${media.id}",
-                                                        ),
-                                                        animatedVisibilityScope = animatedScope,
-                                                        boundsTransform = TriackMotion.PosterBoundsTransform,
-                                                    )
+                                            .fillMaxWidth()
+                                            .height(310.dp)
+                                            .let { mod ->
+                                                if (reducedMotion) {
+                                                    mod
+                                                } else {
+                                                    mod.graphicsLayer {
+                                                        val offset = if (listState.firstVisibleItemIndex == 0) {
+                                                            listState.firstVisibleItemScrollOffset.toFloat()
+                                                        } else {
+                                                            340f
+                                                        }
+                                                        translationY = -(offset * 0.20f)
+                                                        alpha = (1f - (offset / 560f)).coerceIn(0f, 1f)
+                                                    }
                                                 }
-                                            } else {
-                                                base
-                                            }
-                                        }
-
-                                    EditorialPosterPlate(
-                                        title = media.title,
-                                        mediaType = media.mediaType,
-                                        posterUrl = media.posterUrl,
-                                        releaseYear = media.releaseYear,
-                                        creatorOrStudio = media.creatorOrStudio,
-                                        cornerRadius = 12.dp,
-                                        allowPaletteBitmapRead = true,
-                                        onBitmapReady = { bitmap ->
-                                            val key = media.posterUrl ?: return@EditorialPosterPlate
-                                            scope.launch {
-                                                val extracted = PosterPaletteExtractor.extract(
-                                                    cacheKey = key,
-                                                    sourceBitmap = bitmap,
-                                                )
-                                                onIntent(MediaDetailIntent.PaletteExtracted(extracted))
-                                            }
-                                        },
-                                        modifier = posterModifier,
-                                    )
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            },
                                     ) {
+                                        if (!heroBackdropModel.isNullOrBlank()) {
+                                            val isBanner = !media.backdropUrl.isNullOrBlank()
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(context)
+                                                    .data(heroBackdropModel)
+                                                    .build(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .let { m -> if (isBanner) m else m.blur(18.dp) },
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        0f to Color.Black.copy(alpha = 0.28f),
+                                                        0.58f to Color.Black.copy(alpha = 0.68f),
+                                                        1f to Color.Transparent,
+                                                    ),
+                                                ),
+                                        )
+                                    }
+
+                                    // Must 1182104007 centered editorial hero stage
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .windowInsetsPadding(WindowInsets.statusBars)
+                                            .padding(top = 12.dp, start = 20.dp, end = 20.dp, bottom = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(36.dp)
+                                                .height(4.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.26f)),
+                                        )
+
+                                        Spacer(modifier = Modifier.height(22.dp))
+
+                                        val posterModifier = Modifier
+                                            .width(146.dp)
+                                            .aspectRatio(2f / 3f)
+                                            .let { mod ->
+                                                if (reducedMotion) {
+                                                    mod
+                                                } else {
+                                                    mod.graphicsLayer {
+                                                        val scrollOffset = if (listState.firstVisibleItemIndex == 0) {
+                                                            listState.firstVisibleItemScrollOffset.toFloat()
+                                                        } else {
+                                                            420f
+                                                        }
+                                                        val collapse = (scrollOffset / 420f).coerceIn(0f, 1f)
+                                                        val scale = 1f - collapse * 0.08f
+                                                        scaleX = scale
+                                                        scaleY = scale
+                                                        translationY = -(collapse * 10f)
+                                                    }
+                                                }
+                                            }
+                                            .let { base ->
+                                                if (!reducedMotion && sharedScope != null && animatedScope != null) {
+                                                    with(sharedScope) {
+                                                        base.sharedElement(
+                                                            sharedContentState = rememberSharedContentState(
+                                                                key = "poster_${media.id}",
+                                                            ),
+                                                            animatedVisibilityScope = animatedScope,
+                                                            boundsTransform = TriackMotion.PosterBoundsTransform,
+                                                        )
+                                                    }
+                                                } else {
+                                                    base
+                                                }
+                                            }
+
+                                        EditorialPosterPlate(
+                                            title = media.title,
+                                            mediaType = media.mediaType,
+                                            posterUrl = media.posterUrl,
+                                            releaseYear = media.releaseYear,
+                                            creatorOrStudio = media.creatorOrStudio,
+                                            cornerRadius = 16.dp,
+                                            allowPaletteBitmapRead = true,
+                                            onBitmapReady = { bitmap ->
+                                                val key = media.posterUrl ?: return@EditorialPosterPlate
+                                                scope.launch {
+                                                    val extracted = PosterPaletteExtractor.extract(
+                                                        cacheKey = key,
+                                                        sourceBitmap = bitmap,
+                                                    )
+                                                    onIntent(MediaDetailIntent.PaletteExtracted(extracted))
+                                                }
+                                            },
+                                            modifier = posterModifier,
+                                        )
+
                                         Text(
                                             text = media.title,
                                             style = TriackTypography.DisplayTitle,
                                             color = Color.White,
+                                            textAlign = TextAlign.Center,
                                             maxLines = 3,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -543,22 +693,30 @@ fun MediaDetailScreen(
                                             Text(
                                                 text = metaLine,
                                                 style = TriackTypography.NumericMeta,
-                                                color = Color.White.copy(alpha = 0.74f),
+                                                color = Color.White.copy(alpha = 0.76f),
+                                                textAlign = TextAlign.Center,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
 
+                                        val ratingValue = bundle.status.userRating?.toDouble() ?: media.averageRating
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(top = 2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            val ratingValue = bundle.status.userRating?.toDouble() ?: media.averageRating
                                             if (ratingValue != null) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier
+                                                        .clip(TriackShapes.PillShape)
+                                                        .background(Color.White.copy(alpha = 0.10f))
+                                                        .hairlineBorder(
+                                                            shape = TriackShapes.PillShape,
+                                                            color = Color.White.copy(alpha = 0.14f),
+                                                        )
+                                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Rounded.Star,
@@ -578,13 +736,13 @@ fun MediaDetailScreen(
 
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(TriackShapes.ChipShape)
-                                                    .background(Color.White.copy(alpha = 0.12f))
+                                                    .clip(TriackShapes.PillShape)
+                                                    .background(Color.White.copy(alpha = 0.10f))
                                                     .hairlineBorder(
-                                                        shape = TriackShapes.ChipShape,
+                                                        shape = TriackShapes.PillShape,
                                                         color = Color.White.copy(alpha = 0.14f),
                                                     )
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
                                             ) {
                                                 Text(
                                                     text = bundle.status.state.displayName,
@@ -597,10 +755,178 @@ fun MediaDetailScreen(
                                                 )
                                             }
                                         }
+
+                                        // Must twin split action pills
+                                        val isMovieType = media.mediaType == MediaType.MOVIE
+                                        val isMovieWatched = bundle.status.state == TrackingState.COMPLETED
+                                        val isUnitDone = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            val primaryInteraction = remember { MutableInteractionSource() }
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1.18f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .triackPressScale(primaryInteraction)
+                                                    .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
+                                                    .clip(TriackShapes.PillShape)
+                                                    .background(
+                                                        if (isMovieType && isMovieWatched) TriackColors.SignatureVolt else Color.White,
+                                                    )
+                                                    .clickable(
+                                                        interactionSource = primaryInteraction,
+                                                        indication = LocalIndication.current,
+                                                        role = Role.Button,
+                                                    ) {
+                                                        haptics.confirm()
+                                                        when {
+                                                            isMovieType -> onIntent(
+                                                                MediaDetailIntent.UpdateMovieWatched(
+                                                                    watched = !isMovieWatched,
+                                                                    watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
+                                                                    rewatchCount = bundle.status.rewatchCount,
+                                                                ),
+                                                            )
+                                                            isUnitDone -> onIntent(MediaDetailIntent.StartRewatch)
+                                                            else -> onIntent(MediaDetailIntent.SwipeMarkNext)
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = when {
+                                                        isMovieType && isMovieWatched -> Icons.Rounded.Check
+                                                        isUnitDone -> Icons.Rounded.Replay
+                                                        else -> Icons.Rounded.Add
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF0A0A0A),
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = when {
+                                                        isMovieType && isMovieWatched -> "Watched"
+                                                        isMovieType -> "Mark Watched"
+                                                        isUnitDone -> "Log Again"
+                                                        else -> "Log ${bundle.activeUnitSingular} ${bundle.nextUnitNumber}"
+                                                    },
+                                                    style = TriackTypography.ButtonLabel,
+                                                    color = Color(0xFF0A0A0A),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+
+                                            val secondaryInteraction = remember { MutableInteractionSource() }
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(0.82f)
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .triackPressScale(secondaryInteraction)
+                                                    .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
+                                                    .clip(TriackShapes.PillShape)
+                                                    .background(Color.White.copy(alpha = 0.12f))
+                                                    .hairlineBorder(
+                                                        shape = TriackShapes.PillShape,
+                                                        color = Color.White.copy(alpha = 0.18f),
+                                                    )
+                                                    .clickable(
+                                                        interactionSource = secondaryInteraction,
+                                                        indication = LocalIndication.current,
+                                                        role = Role.Button,
+                                                    ) {
+                                                        haptics.tick()
+                                                        if (isMovieType) {
+                                                            onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                                                        } else {
+                                                            onIntent(MediaDetailIntent.OpenPrecisionStepper)
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isMovieType) Icons.Rounded.Edit else Icons.Rounded.Tune,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isMovieType) "Edit Title" else "Adjust Step",
+                                                    style = TriackTypography.ChipLabel,
+                                                    color = Color.White,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+
+                                        // Compact 4-metric telemetry strip
+                                        val loggedMinutes = bundle.recentLogs.sumOf { it.runtimeMinutesSnapshot }
+                                            .takeIf { it > 0 }
+                                            ?: (bundle.status.currentUnit * media.unitRuntimeMinutes)
+                                        val loggedRuntimeText = MediaNormalizer.formatRuntime(loggedMinutes).ifEmpty { "0m" }
+                                        val countMetric = if (isMovieType) {
+                                            if (isMovieWatched) "${bundle.status.rewatchCount + 1}×" else "0×"
+                                        } else {
+                                            "${bundle.status.currentUnit}/${bundle.effectiveTotalUnits ?: "—"}"
+                                        }
+                                        val progressMetric = if (isMovieType) {
+                                            if (isMovieWatched) "100%" else "0%"
+                                        } else {
+                                            "${(bundle.progressFraction * 100f).toInt()}%"
+                                        }
+                                        val scoreMetric = ratingValue?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+
+                                        FrostedGlassCard(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            cornerRadius = TriackShapes.HeroCorner,
+                                            containerColor = Color(0x9E141418),
+                                            borderColor = Color.White.copy(alpha = 0.12f),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                HeroTelemetryCell(
+                                                    label = "Progress",
+                                                    value = progressMetric,
+                                                    valueColor = accent,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                HeroTelemetryDivider()
+                                                HeroTelemetryCell(
+                                                    label = if (isMovieType) "Watches" else bundle.activeUnitPlural,
+                                                    value = countMetric,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                HeroTelemetryDivider()
+                                                HeroTelemetryCell(
+                                                    label = "Score",
+                                                    value = scoreMetric,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                HeroTelemetryDivider()
+                                                HeroTelemetryCell(
+                                                    label = "Time",
+                                                    value = loggedRuntimeText,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
 
                         item(key = "progress_telemetry_card", contentType = "progress_telemetry") {
                             FrostedGlassCard(
@@ -763,186 +1089,225 @@ fun MediaDetailScreen(
                         }
                     }
 
-                    // Protective top fade so scrolled checklists never collide with pinned circular controls
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(104.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color(0xF20A0A0C),
-                                    0.64f to Color(0xB80A0A0C),
-                                    1f to Color.Transparent,
-                                ),
-                            ),
-                    )
-
-                    // Translucent top circular controls
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val backInteraction = remember { MutableInteractionSource() }
-                        FrostedCircleButton(
-                            onClick = {
-                                haptics.tick()
-                                onNavigateBack()
-                            },
-                            interactionSource = backInteraction,
-                            label = "Back",
+                        // Sticky scroll-pinned top header (Must 1182104007 pattern)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color(0xF20A0A0C).copy(alpha = 0.72f + pinnedHeaderAlpha * 0.28f),
+                                        0.72f to Color(0xD60A0A0C).copy(alpha = 0.35f + pinnedHeaderAlpha * 0.65f),
+                                        1f to Color.Transparent,
+                                    ),
+                                )
+                                .windowInsetsPadding(WindowInsets.statusBars),
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp),
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val backInteraction = remember { MutableInteractionSource() }
+                                    FrostedCircleButton(
+                                        onClick = {
+                                            haptics.tick()
+                                            onNavigateBack()
+                                        },
+                                        interactionSource = backInteraction,
+                                        label = "Back",
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+
+                                    if (showPinnedHeader || pinnedHeaderAlpha > 0.02f) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = 10.dp)
+                                                .graphicsLayer { alpha = pinnedHeaderAlpha },
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                text = media.title,
+                                                style = TriackTypography.CardTitleCompact,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = formatTabularText(
+                                                    if (media.mediaType == MediaType.MOVIE) {
+                                                        bundle.status.state.displayName
+                                                    } else {
+                                                        "${bundle.status.currentUnit}/${bundle.effectiveTotalUnits ?: "—"} ${bundle.activeUnitPlural.lowercase()}"
+                                                    },
+                                                ),
+                                                style = TriackTypography.NumericMeta.tabular,
+                                                color = accent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        val editInteraction = remember { MutableInteractionSource() }
+                                        FrostedCircleButton(
+                                            onClick = {
+                                                haptics.tick()
+                                                onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                                            },
+                                            interactionSource = editInteraction,
+                                            label = "Edit Details",
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Edit Details",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+
+                                        val pinInteraction = remember { MutableInteractionSource() }
+                                        FrostedCircleButton(
+                                            onClick = {
+                                                haptics.tick()
+                                                onIntent(MediaDetailIntent.TogglePin)
+                                            },
+                                            interactionSource = pinInteraction,
+                                            label = if (bundle.status.isPinned) "Unpin title" else "Pin to top",
+                                        ) {
+                                            Icon(
+                                                imageVector = if (bundle.status.isPinned) {
+                                                    Icons.Rounded.Bookmark
+                                                } else {
+                                                    Icons.Rounded.BookmarkBorder
+                                                },
+                                                contentDescription = "Pin to top",
+                                                tint = if (bundle.status.isPinned) TriackColors.SignatureVolt else Color.White,
+                                                modifier = Modifier.size(19.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (pinnedHeaderAlpha > 0.05f) {
+                                    TriackHairlineDivider(
+                                        color = Color.White.copy(alpha = 0.14f * pinnedHeaderAlpha),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (uiState.isStepperSheetOpen) {
+                            PrecisionStepperSheet(
+                                bundle = bundle,
+                                accentColor = accent,
+                                onDismiss = { onIntent(MediaDetailIntent.ClosePrecisionStepper) },
+                                onApplyProgress = { target, season ->
+                                    onIntent(MediaDetailIntent.JumpToUnit(target, season))
+                                },
+                                onSelectState = { state ->
+                                    onIntent(MediaDetailIntent.UpdateState(state))
+                                },
+                                onUpdateRating = { rating ->
+                                    onIntent(MediaDetailIntent.UpdateRating(rating))
+                                },
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val editInteraction = remember { MutableInteractionSource() }
-                            FrostedCircleButton(
-                                onClick = {
-                                    haptics.tick()
-                                    onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                        if (uiState.isEditDetailsSheetOpen) {
+                            EditMediaDetailsSheet(
+                                bundle = bundle,
+                                onDismiss = { onIntent(MediaDetailIntent.CloseEditDetailsSheet) },
+                                onSave = { title, totalUnits, totalPages, totalSeasons, posterUrl, creator ->
+                                    onIntent(
+                                        MediaDetailIntent.SaveMediaDetails(
+                                            title = title,
+                                            totalUnits = totalUnits,
+                                            totalPages = totalPages,
+                                            totalSeasons = totalSeasons,
+                                            posterUrl = posterUrl,
+                                            creatorOrStudio = creator,
+                                        ),
+                                    )
                                 },
-                                interactionSource = editInteraction,
-                                label = "Edit Details",
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit Details",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            )
+                        }
 
-                            val pinInteraction = remember { MutableInteractionSource() }
-                            FrostedCircleButton(
-                                onClick = {
-                                    haptics.tick()
-                                    onIntent(MediaDetailIntent.TogglePin)
+                        if (showDatePicker) {
+                            val datePickerState = rememberDatePickerState(
+                                initialSelectedDateMillis = bundle.status.completedAtEpochMillis
+                                    ?: System.currentTimeMillis(),
+                            )
+                            DatePickerDialog(
+                                onDismissRequest = { showDatePicker = false },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            showDatePicker = false
+                                            onIntent(
+                                                MediaDetailIntent.UpdateMovieWatched(
+                                                    watched = true,
+                                                    watchedAtEpochMillis = datePickerState.selectedDateMillis,
+                                                    rewatchCount = bundle.status.rewatchCount,
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Text("Set Date")
+                                    }
                                 },
-                                interactionSource = pinInteraction,
-                                label = if (bundle.status.isPinned) "Unpin title" else "Pin to top",
+                                dismissButton = {
+                                    TextButton(onClick = { showDatePicker = false }) {
+                                        Text("Cancel")
+                                    }
+                                },
                             ) {
-                                Icon(
-                                    imageVector = if (bundle.status.isPinned) {
-                                        Icons.Rounded.Bookmark
-                                    } else {
-                                        Icons.Rounded.BookmarkBorder
-                                    },
-                                    contentDescription = "Pin to top",
-                                    tint = if (bundle.status.isPinned) TriackColors.SignatureVolt else Color.White,
-                                    modifier = Modifier.size(19.dp),
-                                )
+                                DatePicker(state = datePickerState)
                             }
                         }
-                    }
 
-                    if (uiState.isStepperSheetOpen) {
-                        PrecisionStepperSheet(
-                            bundle = bundle,
-                            accentColor = accent,
-                            onDismiss = { onIntent(MediaDetailIntent.ClosePrecisionStepper) },
-                            onApplyProgress = { target, season ->
-                                onIntent(MediaDetailIntent.JumpToUnit(target, season))
-                            },
-                            onSelectState = { state ->
-                                onIntent(MediaDetailIntent.UpdateState(state))
-                            },
-                            onUpdateRating = { rating ->
-                                onIntent(MediaDetailIntent.UpdateRating(rating))
-                            },
-                        )
-                    }
-
-                    if (uiState.isEditDetailsSheetOpen) {
-                        EditMediaDetailsSheet(
-                            bundle = bundle,
-                            onDismiss = { onIntent(MediaDetailIntent.CloseEditDetailsSheet) },
-                            onSave = { title, totalUnits, totalPages, totalSeasons, posterUrl, creator ->
-                                onIntent(
-                                    MediaDetailIntent.SaveMediaDetails(
-                                        title = title,
-                                        totalUnits = totalUnits,
-                                        totalPages = totalPages,
-                                        totalSeasons = totalSeasons,
-                                        posterUrl = posterUrl,
-                                        creatorOrStudio = creator,
-                                    ),
-                                )
-                            },
-                        )
-                    }
-
-                    if (showDatePicker) {
-                        val datePickerState = rememberDatePickerState(
-                            initialSelectedDateMillis = bundle.status.completedAtEpochMillis
-                                ?: System.currentTimeMillis(),
-                        )
-                        DatePickerDialog(
-                            onDismissRequest = { showDatePicker = false },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        showDatePicker = false
-                                        onIntent(
-                                            MediaDetailIntent.UpdateMovieWatched(
-                                                watched = true,
-                                                watchedAtEpochMillis = datePickerState.selectedDateMillis,
-                                                rewatchCount = bundle.status.rewatchCount,
-                                            ),
-                                        )
-                                    },
-                                ) {
-                                    Text("Set Date")
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showDatePicker = false }) {
-                                    Text("Cancel")
-                                }
-                            },
-                        ) {
-                            DatePicker(state = datePickerState)
+                        if (showRemoveConfirmDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showRemoveConfirmDialog = false },
+                                containerColor = Color(0xFF1A1A20),
+                                titleContentColor = Color.White,
+                                textContentColor = Color.White.copy(alpha = 0.78f),
+                                title = { Text("Remove from Library?", style = TriackTypography.SectionTitle) },
+                                text = {
+                                    Text(
+                                        "Removes \"${media.title}\" and all logged progress from your local Library. You can undo immediately.",
+                                        style = TriackTypography.Body,
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            showRemoveConfirmDialog = false
+                                            haptics.reject()
+                                            onIntent(MediaDetailIntent.RemoveFromLibrary)
+                                        },
+                                    ) {
+                                        Text("Remove", color = TriackColors.CrimsonRuby)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showRemoveConfirmDialog = false }) {
+                                        Text("Cancel", color = Color.White)
+                                    }
+                                },
+                            )
                         }
-                    }
-
-                    if (showRemoveConfirmDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showRemoveConfirmDialog = false },
-                            containerColor = Color(0xFF1A1A20),
-                            titleContentColor = Color.White,
-                            textContentColor = Color.White.copy(alpha = 0.78f),
-                            title = { Text("Remove from Library?", style = TriackTypography.SectionTitle) },
-                            text = {
-                                Text(
-                                    "Removes \"${media.title}\" and all logged progress from your local Library. You can undo immediately.",
-                                    style = TriackTypography.Body,
-                                )
-                            },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        showRemoveConfirmDialog = false
-                                        haptics.reject()
-                                        onIntent(MediaDetailIntent.RemoveFromLibrary)
-                                    },
-                                ) {
-                                    Text("Remove", color = TriackColors.CrimsonRuby)
-                                }
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showRemoveConfirmDialog = false }) {
-                                    Text("Cancel", color = Color.White)
-                                }
-                            },
-                        )
                     }
                 }
             }
@@ -971,42 +1336,22 @@ private fun UnitProgressTrackingSection(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (bundle.media.mediaType == MediaType.BOOK) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BookTrackingUnit.entries.forEach { mode ->
-                    val selected = bundle.status.bookUnitMode == mode
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 40.dp)
-                            .triackPressScale(interaction)
-                            .clip(TriackShapes.PillShape)
-                            .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
-                            .hairlineBorder(
-                                shape = TriackShapes.PillShape,
-                                color = Color.White.copy(alpha = 0.14f),
-                            )
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = LocalIndication.current,
-                                role = Role.Button,
-                            ) {
-                                haptics.tick()
-                                onIntent(MediaDetailIntent.ToggleBookUnitMode(mode))
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Track by ${mode.plural}",
-                            style = TriackTypography.NumericMeta,
-                            color = if (selected) Color(0xFF0A0A0A) else Color.White,
-                        )
+            SlidingSegmentedPillBar(
+                labels = BookTrackingUnit.entries.map { "Track by ${it.plural}" },
+                selectedIndex = bundle.status.bookUnitMode.ordinal,
+                onSelectIndex = { idx ->
+                    val chosen = BookTrackingUnit.entries[idx]
+                    if (chosen != bundle.status.bookUnitMode) {
+                        haptics.tick()
+                        onIntent(MediaDetailIntent.ToggleBookUnitMode(chosen))
                     }
-                }
-            }
+                },
+                containerColor = Color.White.copy(alpha = 0.08f),
+                indicatorColor = Color.White,
+                selectedTextColor = Color(0xFF0A0A0A),
+                unselectedTextColor = Color.White.copy(alpha = 0.78f),
+                borderColor = Color.White.copy(alpha = 0.14f),
+            )
         }
 
         Row(
@@ -1062,6 +1407,7 @@ private fun UnitProgressTrackingSection(
                 modifier = Modifier
                     .size(44.dp)
                     .triackPressScale(minusInteraction)
+                    .triackFocusRing(shape = CircleShape)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.10f))
                     .hairlineBorder(shape = CircleShape, color = Color.White.copy(alpha = 0.14f))
@@ -1102,6 +1448,7 @@ private fun UnitProgressTrackingSection(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 52.dp, minHeight = 44.dp)
                     .triackPressScale(setInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(Color.White.copy(alpha = 0.12f))
                     .hairlineBorder(shape = TriackShapes.PillShape, color = Color.White.copy(alpha = 0.16f))
@@ -1129,6 +1476,7 @@ private fun UnitProgressTrackingSection(
                 modifier = Modifier
                     .size(44.dp)
                     .triackPressScale(plusInteraction)
+                    .triackFocusRing(shape = CircleShape)
                     .clip(CircleShape)
                     .background(TriackColors.SignatureVolt)
                     .clickable(
@@ -1229,6 +1577,7 @@ private fun MovieTrackingSection(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 46.dp)
                         .triackPressScale(watchedBtn)
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .background(if (isWatched) TriackColors.SignatureVolt else Color.White)
                         .clickable(
@@ -1270,6 +1619,7 @@ private fun MovieTrackingSection(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 44.dp)
+                        .triackFocusRing(shape = TriackShapes.ControlShape)
                         .clip(TriackShapes.ControlShape)
                         .background(Color.White.copy(alpha = 0.08f))
                         .hairlineBorder(shape = TriackShapes.ControlShape, color = Color.White.copy(alpha = 0.14f))
@@ -1309,6 +1659,7 @@ private fun MovieTrackingSection(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
+                            .triackFocusRing(shape = CircleShape)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = minusInt,
@@ -1334,6 +1685,7 @@ private fun MovieTrackingSection(
                     Box(
                         modifier = Modifier
                             .size(32.dp)
+                            .triackFocusRing(shape = CircleShape)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = plusInt,
@@ -1401,6 +1753,7 @@ private fun DetailManagementSection(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 40.dp)
                             .triackPressScale(interaction)
+                            .triackFocusRing(shape = TriackShapes.PillShape)
                             .clip(TriackShapes.PillShape)
                             .background(if (selected) Color.White else Color.White.copy(alpha = 0.08f))
                             .hairlineBorder(
@@ -1499,6 +1852,7 @@ private fun DetailManagementSection(
                         .weight(1f)
                         .defaultMinSize(minHeight = 46.dp)
                         .triackPressScale(saveNotesInteraction)
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .background(Color.White)
                         .clickable(
@@ -1523,6 +1877,7 @@ private fun DetailManagementSection(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 46.dp)
                         .triackPressScale(editInteraction)
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .background(Color.White.copy(alpha = 0.10f))
                         .hairlineBorder(shape = TriackShapes.PillShape, color = Color.White.copy(alpha = 0.16f))
@@ -1549,6 +1904,7 @@ private fun DetailManagementSection(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 46.dp)
                     .triackPressScale(removeInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(TriackColors.CrimsonRuby.copy(alpha = 0.16f))
                     .hairlineBorder(
@@ -1590,6 +1946,7 @@ private fun EditMediaDetailsSheet(
     onSave: (title: String, totalUnits: Int?, totalPages: Int?, totalSeasons: Int?, posterUrl: String?, creatorOrStudio: String?) -> Unit,
 ) {
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by rememberSaveable(bundle.media.id) { mutableStateOf(bundle.media.title) }
     var creator by rememberSaveable(bundle.media.id) { mutableStateOf(bundle.media.creatorOrStudio.orEmpty()) }
@@ -1619,6 +1976,7 @@ private fun EditMediaDetailsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = Color(0xFF141418),
         contentColor = Color.White,
         scrimColor = Color.Black.copy(alpha = 0.78f),
@@ -1626,6 +1984,9 @@ private fun EditMediaDetailsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
@@ -1705,6 +2066,7 @@ private fun EditMediaDetailsSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
                     .triackPressScale(saveInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(TriackColors.SignatureVolt)
                     .clickable(
@@ -1737,6 +2099,43 @@ private fun EditMediaDetailsSheet(
 }
 
 @Composable
+private fun HeroTelemetryCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.White,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = formatTabularText(value),
+            style = TriackTypography.CardTitle.tabular.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = TriackTypography.NumericMeta,
+            color = Color.White.copy(alpha = 0.62f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun HeroTelemetryDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(26.dp)
+            .background(Color.White.copy(alpha = 0.12f)),
+    )
+}
+
+@Composable
 private fun FrostedCircleButton(
     onClick: () -> Unit,
     interactionSource: MutableInteractionSource,
@@ -1747,6 +2146,7 @@ private fun FrostedCircleButton(
         modifier = Modifier
             .size(46.dp)
             .triackPressScale(interactionSource)
+            .triackFocusRing(shape = CircleShape)
             .clip(CircleShape)
             .clickable(
                 interactionSource = interactionSource,

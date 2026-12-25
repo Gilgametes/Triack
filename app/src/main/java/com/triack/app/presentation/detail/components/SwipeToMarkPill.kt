@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
@@ -63,6 +69,7 @@ import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -98,12 +105,10 @@ fun SwipeToMarkPill(
 
     fun triggerConfirmWithFeedback() {
         haptics.confirm()
-        if (reducedMotion) {
-            onSwipeConfirmed()
-        } else {
+        onSwipeConfirmed()
+        if (!reducedMotion) {
             scope.launch {
                 offsetX.animateTo(maxDragPx, TriackMotion.snapSpring())
-                onSwipeConfirmed()
                 offsetX.animateTo(0f, TriackMotion.tactileSpring())
             }
         }
@@ -121,6 +126,7 @@ fun SwipeToMarkPill(
                     .weight(1f)
                     .height(54.dp)
                     .triackPressScale(rewatchInteraction)
+                    .triackFocusRing(shape = pillShape, ringColor = accentColor)
                     .clip(pillShape)
                     .background(TriackColors.ActionIvory)
                     .clickable(
@@ -156,20 +162,93 @@ fun SwipeToMarkPill(
                 }
             }
         } else {
+            val trackFocusInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .height(54.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat() }
+                    .triackFocusRing(shape = pillShape, ringColor = accentColor)
                     .clip(pillShape)
                     .background(TriackColors.SurfaceLowest)
                     .hairlineBorder(shape = pillShape, borderWidth = 0.75.dp, color = TriackColors.Hairline)
+                    .focusable(interactionSource = trackFocusInteraction)
+                    .onPreviewKeyEvent { keyEvent ->
+                        if (keyEvent.type == KeyEventType.KeyDown &&
+                            (keyEvent.key == Key.Enter ||
+                                keyEvent.key == Key.NumPadEnter ||
+                                keyEvent.key == Key.Spacebar)
+                        ) {
+                            triggerConfirmWithFeedback()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                     .clickable(
                         role = Role.Button,
                         onClickLabel = "Mark $nextUnitLabel",
                         enabled = reducedMotion,
                     ) {
                         triggerConfirmWithFeedback()
+                    }
+                    .pointerInput(maxDragPx, reducedMotion) {
+                        if (reducedMotion) return@pointerInput
+                        val velocityTracker = VelocityTracker()
+                        var cumulativeDragX = 0f
+                        var latestDraggedX = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = {
+                                crossedThreshold = false
+                                cumulativeDragX = offsetX.value
+                                latestDraggedX = offsetX.value
+                                velocityTracker.resetTracking()
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                val candidate = cumulativeDragX + dragAmount
+                                cumulativeDragX = candidate.coerceIn(0f, maxDragPx * 1.15f)
+                                val resisted = when {
+                                    candidate <= 0f -> 0f
+                                    candidate <= maxDragPx -> candidate
+                                    else -> maxDragPx + (candidate - maxDragPx) * 0.25f
+                                }
+                                val clamped = resisted.coerceIn(0f, maxDragPx)
+                                latestDraggedX = clamped
+                                velocityTracker.addPosition(
+                                    change.uptimeMillis,
+                                    Offset(cumulativeDragX, 0f),
+                                )
+                                scope.launch {
+                                    offsetX.snapTo(clamped)
+                                }
+                                val nowCrossed = (clamped / maxDragPx) >= thresholdFraction
+                                if (nowCrossed != crossedThreshold) {
+                                    crossedThreshold = nowCrossed
+                                    haptics.segmentTick()
+                                }
+                            },
+                            onDragCancel = {
+                                crossedThreshold = false
+                                scope.launch {
+                                    offsetX.animateTo(0f, TriackMotion.tactileSpring())
+                                }
+                            },
+                            onDragEnd = {
+                                val progress = latestDraggedX / maxDragPx
+                                val velocityX = velocityTracker.calculateVelocity().x
+                                val isConfirmed = progress >= thresholdFraction ||
+                                    (progress >= 0.25f && velocityX >= flickVelocityThresholdPx)
+                                crossedThreshold = false
+                                if (isConfirmed) {
+                                    triggerConfirmWithFeedback()
+                                } else {
+                                    scope.launch {
+                                        offsetX.animateTo(0f, TriackMotion.tactileSpring())
+                                    }
+                                }
+                            },
+                        )
                     }
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
@@ -238,63 +317,7 @@ fun SwipeToMarkPill(
                         .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                         .size(thumbSizeDp)
                         .clip(CircleShape)
-                        .background(accentColor)
-                        .pointerInput(maxDragPx, reducedMotion) {
-                            val velocityTracker = VelocityTracker()
-                            var cumulativeDragX = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    crossedThreshold = false
-                                    cumulativeDragX = offsetX.value
-                                    velocityTracker.resetTracking()
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    change.consume()
-                                    val candidate = cumulativeDragX + dragAmount
-                                    cumulativeDragX = candidate.coerceIn(0f, maxDragPx * 1.15f)
-                                    val resisted = when {
-                                        candidate <= 0f -> 0f
-                                        candidate <= maxDragPx -> candidate
-                                        else -> maxDragPx + (candidate - maxDragPx) * 0.25f
-                                    }
-                                    val clamped = resisted.coerceIn(0f, maxDragPx)
-                                    velocityTracker.addPosition(
-                                        change.uptimeMillis,
-                                        Offset(cumulativeDragX, 0f),
-                                    )
-                                    scope.launch {
-                                        offsetX.snapTo(clamped)
-                                    }
-                                    val nowCrossed = (clamped / maxDragPx) >= thresholdFraction
-                                    if (nowCrossed != crossedThreshold) {
-                                        crossedThreshold = nowCrossed
-                                        haptics.segmentTick()
-                                    }
-                                },
-                                onDragCancel = {
-                                    crossedThreshold = false
-                                    scope.launch {
-                                        if (reducedMotion) offsetX.snapTo(0f)
-                                        else offsetX.animateTo(0f, TriackMotion.tactileSpring())
-                                    }
-                                },
-                                onDragEnd = {
-                                    val progress = offsetX.value / maxDragPx
-                                    val velocityX = velocityTracker.calculateVelocity().x
-                                    val isConfirmed = progress >= thresholdFraction ||
-                                        (progress >= 0.25f && velocityX >= flickVelocityThresholdPx)
-                                    crossedThreshold = false
-                                    if (isConfirmed) {
-                                        triggerConfirmWithFeedback()
-                                    } else {
-                                        scope.launch {
-                                            if (reducedMotion) offsetX.snapTo(0f)
-                                            else offsetX.animateTo(0f, TriackMotion.tactileSpring())
-                                        }
-                                    }
-                                },
-                            )
-                        },
+                        .background(accentColor),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -314,6 +337,7 @@ fun SwipeToMarkPill(
         Box(
             modifier = Modifier
                 .size(54.dp)
+                .triackFocusRing(shape = CircleShape, ringColor = accentColor)
                 .clip(CircleShape)
                 .background(TriackColors.InteractiveCard)
                 .hairlineBorder(shape = CircleShape, borderWidth = 0.75.dp, color = TriackColors.Hairline),

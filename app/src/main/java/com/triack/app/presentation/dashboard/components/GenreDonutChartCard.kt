@@ -1,5 +1,11 @@
 package com.triack.app.presentation.dashboard.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,11 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.domain.model.GenreSliceUi
 import com.triack.app.domain.model.MediaNormalizer
 import java.util.Locale
@@ -51,6 +60,7 @@ fun GenreDonutChartCard(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
 
     TonalPanel(
         modifier = modifier.fillMaxWidth(),
@@ -75,15 +85,27 @@ fun GenreDonutChartCard(
                         style = TriackTypography.CardTitle,
                         color = palette.textPrimary,
                     )
-                    Text(
-                        text = activeSlice?.let { slice ->
-                            val pct = (slice.fraction * 100f).roundToInt()
-                            val titles = MediaNormalizer.formatUnitCount(slice.mediaCount, "title", "titles")
-                            "${slice.genre} · $pct% · $titles"
-                        } ?: "Top categories across your shelf",
-                        style = TriackTypography.NumericMeta,
-                        color = palette.textSecondary,
-                    )
+                    AnimatedContent(
+                        targetState = activeSlice,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(TriackMotion.snapSpring()) togetherWith fadeOut(TriackMotion.snapSpring())
+                            }
+                        },
+                        label = "genreSliceReadout",
+                    ) { slice ->
+                        Text(
+                            text = slice?.let { s ->
+                                val pct = (s.fraction * 100f).roundToInt()
+                                val titles = MediaNormalizer.formatUnitCount(s.mediaCount, "title", "titles")
+                                "${s.genre} · $pct% · $titles"
+                            } ?: "Top categories across your shelf",
+                            style = TriackTypography.NumericMeta,
+                            color = palette.textSecondary,
+                        )
+                    }
                 }
             }
 
@@ -114,11 +136,13 @@ fun GenreDonutChartCard(
                         val barColor = if (isHighlighted) resolvedColor else resolvedColor.copy(alpha = 0.28f)
                         val barWeight = slice.fraction.coerceAtLeast(0.03f)
                         val barInteraction = remember(slice.index) { MutableInteractionSource() }
+                        val barShape = RoundedCornerShape(3.dp)
                         Box(
                             modifier = Modifier
                                 .weight(barWeight)
                                 .fillMaxHeight()
-                                .clip(RoundedCornerShape(3.dp))
+                                .triackFocusRing(shape = barShape)
+                                .clip(barShape)
                                 .background(barColor)
                                 .clickable(
                                     interactionSource = barInteraction,
@@ -149,6 +173,7 @@ fun GenreDonutChartCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 40.dp)
+                                .triackFocusRing(shape = TriackShapes.ControlShape)
                                 .clip(TriackShapes.ControlShape)
                                 .background(if (isSelected) palette.elevated else Color.Transparent)
                                 .clickable(

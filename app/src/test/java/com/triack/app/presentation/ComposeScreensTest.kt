@@ -2,6 +2,13 @@ package com.triack.app.presentation
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -12,9 +19,16 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeRight
+import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackTheme
@@ -42,7 +56,10 @@ import com.triack.app.presentation.detail.components.SwipeToMarkPill
 import com.triack.app.presentation.library.LibraryIntent
 import com.triack.app.presentation.library.LibraryScreen
 import com.triack.app.presentation.library.LibraryUiState
+import com.triack.app.presentation.navigation.TriackDockTab
+import com.triack.app.presentation.navigation.TriackFloatingBottomDock
 import com.triack.app.presentation.search.SearchIntent
+import com.triack.app.presentation.search.SearchMediaCategory
 import com.triack.app.presentation.search.SearchScreen
 import com.triack.app.presentation.search.SearchUiState
 import kotlinx.collections.immutable.persistentListOf
@@ -505,5 +522,272 @@ class ComposeScreensTest {
 
         composeRule.onAllNodes(androidx.compose.ui.test.hasText("Test Key")).onFirst().performScrollTo().performClick()
         assertTrue(testedTmdb)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `TriackFloatingBottomDock handles touch tab switching, contextual Library action, Arrow keys, and reduced motion`() {
+        var contextualClicks = 0
+        var active by mutableStateOf(TriackDockTab.HOME)
+
+        composeRule.setContent {
+            TriackTheme {
+                TriackFloatingBottomDock(
+                    activeTab = active,
+                    onSelectTab = { active = it },
+                    showContextualAction = active == TriackDockTab.LIBRARY,
+                    onContextualAction = { contextualClicks += 1 },
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Add custom title").assertDoesNotExist()
+        composeRule.onNodeWithText("Library").performClick()
+        assertEquals(TriackDockTab.LIBRARY, active)
+        composeRule.onNodeWithContentDescription("Add custom title").assertIsDisplayed().performClick()
+        assertEquals(1, contextualClicks)
+
+        // ArrowRight moves to Search and hides contextual action; ArrowLeft returns to Library
+        composeRule.onNodeWithText("Library").requestFocus()
+        composeRule.onNodeWithText("Library").performKeyInput { pressKey(Key.DirectionRight) }
+        assertEquals(TriackDockTab.SEARCH, active)
+        composeRule.onNodeWithContentDescription("Add custom title").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Search").requestFocus()
+        composeRule.onNodeWithText("Search").performKeyInput { pressKey(Key.DirectionLeft) }
+        assertEquals(TriackDockTab.LIBRARY, active)
+        composeRule.onNodeWithContentDescription("Add custom title").assertIsDisplayed()
+    }
+
+    @Test
+    fun `TriackFloatingBottomDock switches tabs cleanly under ReducedMotion`() {
+        var active by mutableStateOf(TriackDockTab.HOME)
+        composeRule.setContent {
+            TriackTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    TriackFloatingBottomDock(
+                        activeTab = active,
+                        onSelectTab = { active = it },
+                        showContextualAction = active == TriackDockTab.LIBRARY,
+                        onContextualAction = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Profile").performClick()
+        assertEquals(TriackDockTab.PROFILE, active)
+        composeRule.onNodeWithText("Library").performClick()
+        assertEquals(TriackDockTab.LIBRARY, active)
+        composeRule.onNodeWithContentDescription("Add custom title").assertIsDisplayed()
+    }
+
+    @Test
+    fun `MediaDetailScreen renders Must hero twin pills and anchored Season tab switcher`() {
+        var lastIntent: MediaDetailIntent? = null
+        val media = MediaItem(
+            id = "al_multi_1",
+            externalId = "52991",
+            source = MediaSource.ANILIST,
+            mediaType = MediaType.ANIME,
+            title = "Dungeon Meshi",
+            totalUnits = 24,
+            totalSeasons = 2,
+            unitRuntimeMinutes = 24,
+            genres = persistentListOf("Fantasy", "Adventure"),
+        )
+        val bundle = MediaDetailBundle(
+            media = media,
+            status = TrackingStatus(
+                mediaId = media.id,
+                state = TrackingState.IN_PROGRESS,
+                currentUnit = 5,
+                currentSeason = 1,
+            ),
+        )
+
+        composeRule.setContent {
+            TriackTheme {
+                MediaDetailScreen(
+                    uiState = MediaDetailUiState(
+                        isLoading = false,
+                        bundle = bundle,
+                        seasons = persistentListOf(
+                            SeasonGroupUi(1, "Season 1", 1, 12, isExpanded = true),
+                            SeasonGroupUi(2, "Season 2", 13, 24, isExpanded = false),
+                        ),
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onNavigateBack = {},
+                    onIntent = { lastIntent = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Log Episode 6").assertIsDisplayed().performClick()
+        assertTrue(lastIntent is MediaDetailIntent.SwipeMarkNext)
+
+        composeRule.onNodeWithText("Adjust Step").assertIsDisplayed().performClick()
+        assertTrue(lastIntent is MediaDetailIntent.OpenPrecisionStepper)
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Season 1"))
+        composeRule.onNodeWithText("Season 1").assertIsDisplayed()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Season 2"))
+        composeRule.onNodeWithText("Season 2").assertIsDisplayed().performClick()
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("13"))
+        composeRule.onNodeWithText("13").assertIsDisplayed()
+
+        // Collapsing All Episodes hides episode grid cleanly
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("All Episodes"))
+        composeRule.onNodeWithText("All Episodes").performClick()
+        composeRule.onNodeWithText("13").assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `MediaDetailScreen pull down dismisses only past threshold and supports Escape key`() {
+        var backCount = 0
+        var reduceMotion by mutableStateOf(false)
+        val media = MediaItem(
+            id = "al_pull_1",
+            externalId = "100",
+            source = MediaSource.ANILIST,
+            mediaType = MediaType.ANIME,
+            title = "Monster",
+            totalUnits = 12,
+            totalSeasons = 1,
+        )
+        val bundle = MediaDetailBundle(
+            media = media,
+            status = TrackingStatus(mediaId = media.id, state = TrackingState.IN_PROGRESS, currentUnit = 2),
+        )
+
+        composeRule.setContent {
+            TriackTheme {
+                CompositionLocalProvider(LocalReducedMotion provides reduceMotion) {
+                    MediaDetailScreen(
+                        uiState = MediaDetailUiState(isLoading = false, bundle = bundle),
+                        snackbarHostState = SnackbarHostState(),
+                        onNavigateBack = { backCount += 1 },
+                        onIntent = {},
+                    )
+                }
+            }
+        }
+
+        // Small downward tug snaps back without dismissing
+        composeRule.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
+            swipeDown(startY = 200f, endY = 245f, durationMillis = 120L)
+        }
+        assertEquals(0, backCount)
+
+        // Reduced motion disables gesture dismissal drag while Escape key still dismisses cleanly
+        reduceMotion = true
+        composeRule.onNodeWithText("Log Episode 3").requestFocus()
+        composeRule.onNodeWithText("Log Episode 3").performKeyInput { pressKey(Key.Escape) }
+        assertEquals(1, backCount)
+
+        // Normal motion strong pull down dismisses screen
+        reduceMotion = false
+        composeRule.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
+            swipeDown(startY = 180f, endY = 1100f, durationMillis = 150L)
+        }
+        assertEquals(2, backCount)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `SwipeToMarkPill rejects short drag, commits full drag, and activates via Enter and Spacebar`() {
+        var confirmCount = 0
+        composeRule.setContent {
+            TriackTheme {
+                SwipeToMarkPill(
+                    nextUnitLabel = "Episode 6",
+                    accentColor = TriackColors.SignatureVolt,
+                    isCompleted = false,
+                    onSwipeConfirmed = { confirmCount += 1 },
+                    onOpenPrecisionStepper = {},
+                    onRewatch = {},
+                )
+            }
+        }
+
+        val pillNode = composeRule.onNodeWithContentDescription("Mark Episode 6")
+        pillNode.performTouchInput {
+            swipeRight(startX = 40f, endX = 110f, durationMillis = 120L)
+        }
+        assertEquals(0, confirmCount)
+
+        pillNode.performTouchInput {
+            swipeRight(startX = 40f, endX = 950f, durationMillis = 160L)
+        }
+        assertEquals(1, confirmCount)
+
+        pillNode.requestFocus()
+        pillNode.performKeyInput { pressKey(Key.Enter) }
+        assertEquals(2, confirmCount)
+
+        pillNode.performKeyInput { pressKey(Key.Spacebar) }
+        assertEquals(3, confirmCount)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `SearchScreen Escape clears query and ArrowRight cycles media category`() {
+        var cleared = false
+        var selectedCat: SearchMediaCategory? = null
+
+        composeRule.setContent {
+            TriackTheme {
+                SearchScreen(
+                    uiState = SearchUiState(query = "Frieren", selectedCategory = SearchMediaCategory.ALL),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { intent ->
+                        when (intent) {
+                            is SearchIntent.ClearQuery -> cleared = true
+                            is SearchIntent.SelectCategory -> selectedCat = intent.category
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Frieren").requestFocus()
+        composeRule.onNodeWithText("Frieren").performKeyInput { pressKey(Key.Escape) }
+        assertTrue(cleared)
+
+        composeRule.onNodeWithText("All").requestFocus()
+        composeRule.onNodeWithText("All").performKeyInput { pressKey(Key.DirectionRight) }
+        assertEquals(SearchMediaCategory.MOVIES, selectedCat)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `SlidingSegmentedPillBar supports touch tap, keyboard ArrowRight wrap, and reduced motion`() {
+        var selectedIdx by mutableIntStateOf(0)
+        composeRule.setContent {
+            TriackTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    SlidingSegmentedPillBar(
+                        labels = listOf("Dark", "Light", "System"),
+                        selectedIndex = selectedIdx,
+                        onSelectIndex = { selectedIdx = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("System").performClick()
+        assertEquals(2, selectedIdx)
+
+        composeRule.onNodeWithText("System").requestFocus()
+        composeRule.onNodeWithText("System").performKeyInput { pressKey(Key.DirectionRight) }
+        assertEquals(0, selectedIdx)
     }
 }

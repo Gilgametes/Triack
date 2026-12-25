@@ -1,5 +1,13 @@
 package com.triack.app.presentation.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,16 +65,22 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
+import com.triack.app.core.designsystem.components.EditorialRevealItem
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
+import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.HomeDiscoveryCategory
 import com.triack.app.domain.model.MediaNormalizer
@@ -156,6 +170,20 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
+                            .triackDirectionalKeys(
+                                onPrevious = {
+                                    val entries = HomeDiscoveryCategory.entries
+                                    val prev = (uiState.selectedCategory.ordinal - 1 + entries.size) % entries.size
+                                    haptics.tick()
+                                    onIntent(HomeIntent.SelectCategory(entries[prev]))
+                                },
+                                onNext = {
+                                    val entries = HomeDiscoveryCategory.entries
+                                    val next = (uiState.selectedCategory.ordinal + 1) % entries.size
+                                    haptics.tick()
+                                    onIntent(HomeIntent.SelectCategory(entries[next]))
+                                },
+                            )
                             .padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -227,6 +255,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .triackPressScale(vaultBtnInteraction)
+                                    .triackFocusRing(shape = TriackShapes.PillShape)
                                     .clip(TriackShapes.PillShape)
                                     .background(palette.activePillBg)
                                     .clickable(
@@ -278,6 +307,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .triackPressScale(retryInteraction)
+                                    .triackFocusRing(shape = TriackShapes.PillShape)
                                     .clip(TriackShapes.PillShape)
                                     .background(palette.activePillBg)
                                     .clickable(
@@ -356,6 +386,7 @@ fun HomeScreen(
                         )
                     }
 
+                    val heroIds = uiState.topTenHero.mapTo(hashSetOf()) { it.id }
                     val rows = (uiState.popularGrid.size + 2) / 3
                     items(
                         count = rows,
@@ -372,9 +403,14 @@ fun HomeScreen(
                             for (col in 0 until 3) {
                                 val item = uiState.popularGrid.getOrNull(startIdx + col)
                                 if (item != null) {
-                                    Box(modifier = Modifier.weight(1f)) {
+                                    EditorialRevealItem(
+                                        index = startIdx + col,
+                                        key = uiState.selectedCategory,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
                                         DiscoveryGridPosterCard(
                                             item = item,
+                                            sharedPosterKey = if (item.id !in heroIds) "poster_${item.id}" else null,
                                             onClick = { onIntent(HomeIntent.OpenItemDetail(item)) },
                                         )
                                     }
@@ -419,6 +455,7 @@ private fun TopTenHeroCarousel(
                 rank = pageIndex + 1,
                 item = item,
                 isTracked = isTracked,
+                sharedPosterKey = if (pageIndex == pagerState.currentPage) "poster_${item.id}" else null,
                 onOpenDetail = { onOpenDetail(item) },
                 onToggleTrack = { onToggleTrack(item) },
                 modifier = Modifier
@@ -446,10 +483,15 @@ private fun TopTenHeroCarousel(
             ) {
                 repeat(items.size) { index ->
                     val selected = pagerState.currentPage == index
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) 20.dp else 5.dp,
+                        animationSpec = if (reducedMotion) snap() else TriackMotion.dockIndicatorSpring(),
+                        label = "heroDotWidth",
+                    )
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 3.dp)
-                            .width(if (selected) 18.dp else 5.dp)
+                            .width(dotWidth)
                             .height(5.dp)
                             .clip(CircleShape)
                             .background(
@@ -470,8 +512,12 @@ private fun HeroCarouselCard(
     onOpenDetail: () -> Unit,
     onToggleTrack: () -> Unit,
     modifier: Modifier = Modifier,
+    sharedPosterKey: String? = null,
 ) {
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
+    val sharedScope = LocalSharedTransitionScope.current
+    val animatedScope = LocalAnimatedVisibilityScope.current
     val shape = RoundedCornerShape(24.dp)
     val cardInteraction = remember { MutableInteractionSource() }
     val artworkModel = item.backdropUrl ?: item.posterUrl
@@ -479,7 +525,21 @@ private fun HeroCarouselCard(
 
     Box(
         modifier = modifier
+            .let { base ->
+                if (!reducedMotion && sharedPosterKey != null && sharedScope != null && animatedScope != null) {
+                    with(sharedScope) {
+                        base.sharedElement(
+                            sharedContentState = rememberSharedContentState(key = sharedPosterKey),
+                            animatedVisibilityScope = animatedScope,
+                            boundsTransform = TriackMotion.PosterBoundsTransform,
+                        )
+                    }
+                } else {
+                    base
+                }
+            }
             .triackPressScale(cardInteraction)
+            .triackFocusRing(shape = shape)
             .clip(shape)
             .background(TriackColors.ElevatedSurface)
             .hairlineBorder(shape = shape, color = Color.White.copy(alpha = 0.12f))
@@ -646,6 +706,7 @@ private fun HeroCarouselCard(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .triackPressScale(toggleInteraction)
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .background(
                             if (isTracked) Color(0xCC181818) else Color.White,
@@ -665,21 +726,39 @@ private fun HeroCarouselCard(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isTracked) Icons.Rounded.Check else Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = if (isTracked) TriackColors.SignatureVolt else Color(0xFF0A0A0A),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = if (isTracked) "In Library" else "Track",
-                            style = TriackTypography.ChipLabel,
-                            color = if (isTracked) Color.White else Color(0xFF0A0A0A),
-                        )
+                    AnimatedContent(
+                        targetState = isTracked,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(snap()) togetherWith fadeOut(snap())
+                            } else {
+                                (fadeIn(TriackMotion.snapSpring()) + scaleIn(
+                                    initialScale = 0.88f,
+                                    animationSpec = TriackMotion.snapSpring(),
+                                )) togetherWith (fadeOut(TriackMotion.snapSpring()) + scaleOut(
+                                    targetScale = 0.88f,
+                                    animationSpec = TriackMotion.snapSpring(),
+                                ))
+                            }
+                        },
+                        label = "heroTrackPill",
+                    ) { tracked ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (tracked) Icons.Rounded.Check else Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = if (tracked) TriackColors.SignatureVolt else Color(0xFF0A0A0A),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = if (tracked) "In Library" else "Track",
+                                style = TriackTypography.ChipLabel,
+                                color = if (tracked) Color.White else Color(0xFF0A0A0A),
+                            )
+                        }
                     }
                 }
             }
@@ -694,10 +773,13 @@ private fun DiscoveryRailPosterCard(
 ) {
     val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
+    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
     Column(
         modifier = Modifier
             .width(122.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = posterShape)
+            .clip(posterShape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -741,13 +823,20 @@ private fun DiscoveryRailPosterCard(
 private fun DiscoveryGridPosterCard(
     item: UnifiedSearchResult,
     onClick: () -> Unit,
+    sharedPosterKey: String? = null,
 ) {
     val palette = TriackThemeTokens.palette
+    val reducedMotion = LocalReducedMotion.current
+    val sharedScope = LocalSharedTransitionScope.current
+    val animatedScope = LocalAnimatedVisibilityScope.current
     val interaction = remember { MutableInteractionSource() }
+    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .triackPressScale(interaction)
+            .triackFocusRing(shape = posterShape)
+            .clip(posterShape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -766,7 +855,20 @@ private fun DiscoveryGridPosterCard(
             cornerRadius = TriackShapes.PosterCorner,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .let { base ->
+                    if (!reducedMotion && sharedPosterKey != null && sharedScope != null && animatedScope != null) {
+                        with(sharedScope) {
+                            base.sharedElement(
+                                sharedContentState = rememberSharedContentState(key = sharedPosterKey),
+                                animatedVisibilityScope = animatedScope,
+                                boundsTransform = TriackMotion.PosterBoundsTransform,
+                            )
+                        }
+                    } else {
+                        base
+                    }
+                },
         )
         Text(
             text = item.title,
@@ -799,6 +901,7 @@ private fun HomeCategoryPill(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = TriackShapes.PillShape)
             .clip(TriackShapes.PillShape)
             .background(if (selected) palette.activePillBg else palette.card)
             .let { mod ->

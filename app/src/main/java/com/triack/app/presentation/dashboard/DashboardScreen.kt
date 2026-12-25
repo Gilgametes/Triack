@@ -3,6 +3,8 @@ package com.triack.app.presentation.dashboard
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,15 +81,19 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
+import com.triack.app.core.designsystem.components.EditorialRevealItem
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.MediaDetailBundle
 import com.triack.app.domain.model.MediaNormalizer
@@ -243,6 +249,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .size(46.dp)
                                     .triackPressScale(settingsInteraction)
+                                    .triackFocusRing(shape = CircleShape)
                                     .clip(CircleShape)
                                     .background(palette.card)
                                     .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -346,6 +353,7 @@ fun DashboardScreen(
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 36.dp)
                                             .triackPressScale(editInteraction)
+                                            .triackFocusRing(shape = TriackShapes.PillShape)
                                             .clip(TriackShapes.PillShape)
                                             .background(palette.elevated)
                                             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -394,57 +402,60 @@ fun DashboardScreen(
                             key = "google_signin_prompt",
                             contentType = "sync_prompt",
                         ) {
-                            TonalPanel(
-                                cornerRadius = TriackShapes.HeroCorner,
-                                containerColor = palette.card,
-                                borderColor = palette.border,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                            EditorialRevealItem(index = 0, key = "profile_cards") {
+                                TonalPanel(
+                                    cornerRadius = TriackShapes.HeroCorner,
+                                    containerColor = palette.card,
+                                    borderColor = palette.border,
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Text(
-                                            text = "Sign in with Google to sync across devices",
-                                            style = TriackTypography.CardTitleCompact,
-                                            color = palette.textPrimary,
-                                        )
-                                        Text(
-                                            text = "Private Drive AppData backup · Local-first merge",
-                                            style = TriackTypography.NumericMeta,
-                                            color = palette.textSecondary,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    val signInInteraction = remember { MutableInteractionSource() }
-                                    Box(
+                                    Row(
                                         modifier = Modifier
-                                            .defaultMinSize(minHeight = 42.dp)
-                                            .triackPressScale(signInInteraction)
-                                            .clip(TriackShapes.PillShape)
-                                            .background(palette.activePillBg)
-                                            .clickable(
-                                                interactionSource = signInInteraction,
-                                                indication = LocalIndication.current,
-                                                role = Role.Button,
-                                            ) {
-                                                haptics.confirm()
-                                                onIntent(DashboardIntent.RequestGoogleSignIn)
-                                            }
-                                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = "Sign in",
-                                            style = TriackTypography.ChipLabel,
-                                            color = palette.activePillContent,
-                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = "Sign in with Google to sync across devices",
+                                                style = TriackTypography.CardTitleCompact,
+                                                color = palette.textPrimary,
+                                            )
+                                            Text(
+                                                text = "Private Drive AppData backup · Local-first merge",
+                                                style = TriackTypography.NumericMeta,
+                                                color = palette.textSecondary,
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        val signInInteraction = remember { MutableInteractionSource() }
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 42.dp)
+                                                .triackPressScale(signInInteraction)
+                                                .triackFocusRing(shape = TriackShapes.PillShape)
+                                                .clip(TriackShapes.PillShape)
+                                                .background(palette.activePillBg)
+                                                .clickable(
+                                                    interactionSource = signInInteraction,
+                                                    indication = LocalIndication.current,
+                                                    role = Role.Button,
+                                                ) {
+                                                    haptics.confirm()
+                                                    onIntent(DashboardIntent.RequestGoogleSignIn)
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "Sign in",
+                                                style = TriackTypography.ChipLabel,
+                                                color = palette.activePillContent,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -457,17 +468,19 @@ fun DashboardScreen(
                         key = "favorite_4_shelf",
                         contentType = "favorite_4",
                     ) {
-                        FavoriteFourShowcaseCard(
-                            favorites = uiState.favoriteBundles,
-                            onOpenDetail = { mediaId ->
-                                haptics.tick()
-                                onOpenMediaDetail(mediaId)
-                            },
-                            onOpenPicker = {
-                                haptics.tick()
-                                onIntent(DashboardIntent.OpenFavoritePicker)
-                            },
-                        )
+                        EditorialRevealItem(index = 1, key = "profile_cards") {
+                            FavoriteFourShowcaseCard(
+                                favorites = uiState.favoriteBundles,
+                                onOpenDetail = { mediaId ->
+                                    haptics.tick()
+                                    onOpenMediaDetail(mediaId)
+                                },
+                                onOpenPicker = {
+                                    haptics.tick()
+                                    onIntent(DashboardIntent.OpenFavoritePicker)
+                                },
+                            )
+                        }
                     }
 
                     // Yearly Goal Card
@@ -476,14 +489,16 @@ fun DashboardScreen(
                         key = "yearly_goal_card",
                         contentType = "yearly_goal",
                     ) {
-                        YearlyGoalCard(
-                            completedThisYear = uiState.completedThisYear,
-                            target = prefs.yearlyGoalTarget,
-                            onEditGoal = {
-                                haptics.tick()
-                                onIntent(DashboardIntent.OpenGoalDialog)
-                            },
-                        )
+                        EditorialRevealItem(index = 2, key = "profile_cards") {
+                            YearlyGoalCard(
+                                completedThisYear = uiState.completedThisYear,
+                                target = prefs.yearlyGoalTarget,
+                                onEditGoal = {
+                                    haptics.tick()
+                                    onIntent(DashboardIntent.OpenGoalDialog)
+                                },
+                            )
+                        }
                     }
 
                     if (snapshot.totalUnitsLogged == 0L) {
@@ -525,6 +540,7 @@ fun DashboardScreen(
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 46.dp)
                                             .triackPressScale(seedInteraction)
+                                            .triackFocusRing(shape = TriackShapes.PillShape)
                                             .clip(TriackShapes.PillShape)
                                             .background(palette.activePillBg)
                                             .clickable(
@@ -555,7 +571,9 @@ fun DashboardScreen(
                         key = "bento_streak_card",
                         contentType = "metric_bento",
                     ) {
-                        StreakMetricBentoCard(streakDays = snapshot.currentStreakDays)
+                        EditorialRevealItem(index = 3, key = "profile_cards") {
+                            StreakMetricBentoCard(streakDays = snapshot.currentStreakDays)
+                        }
                     }
 
                     item(
@@ -563,7 +581,9 @@ fun DashboardScreen(
                         key = "bento_hours_card",
                         contentType = "metric_bento",
                     ) {
-                        TotalHoursBentoCard(totalHoursConsumed = snapshot.totalHoursConsumed)
+                        EditorialRevealItem(index = 4, key = "profile_cards") {
+                            TotalHoursBentoCard(totalHoursConsumed = snapshot.totalHoursConsumed)
+                        }
                     }
 
                     item(
@@ -571,7 +591,9 @@ fun DashboardScreen(
                         key = "bento_units_card",
                         contentType = "metric_bento",
                     ) {
-                        UnitsLoggedBentoCard(totalUnitsLogged = snapshot.totalUnitsLogged)
+                        EditorialRevealItem(index = 5, key = "profile_cards") {
+                            UnitsLoggedBentoCard(totalUnitsLogged = snapshot.totalUnitsLogged)
+                        }
                     }
 
                     item(
@@ -579,7 +601,9 @@ fun DashboardScreen(
                         key = "bento_completed_card",
                         contentType = "metric_bento",
                     ) {
-                        CompletedTitlesBentoCard(completedTitlesCount = snapshot.completedTitlesCount)
+                        EditorialRevealItem(index = 6, key = "profile_cards") {
+                            CompletedTitlesBentoCard(completedTitlesCount = snapshot.completedTitlesCount)
+                        }
                     }
 
                     // Weekly Dot-Matrix Cadence Grid
@@ -588,11 +612,13 @@ fun DashboardScreen(
                         key = "weekly_chart_card",
                         contentType = "weekly_chart",
                     ) {
-                        WeeklyActivityChartCard(
-                            points = snapshot.weeklyActivity,
-                            selectedDayIndex = uiState.selectedWeeklyDayIndex,
-                            onSelectDay = { idx -> onIntent(DashboardIntent.SelectWeeklyDay(idx)) },
-                        )
+                        EditorialRevealItem(index = 7, key = "profile_cards") {
+                            WeeklyActivityChartCard(
+                                points = snapshot.weeklyActivity,
+                                selectedDayIndex = uiState.selectedWeeklyDayIndex,
+                                onSelectDay = { idx -> onIntent(DashboardIntent.SelectWeeklyDay(idx)) },
+                            )
+                        }
                     }
 
                     // Media & Genre Breakdown
@@ -601,14 +627,16 @@ fun DashboardScreen(
                         key = "genre_breakdown_card",
                         contentType = "genre_breakdown",
                     ) {
-                        GenreDonutChartCard(
-                            slices = snapshot.genreSlices,
-                            selectedIndex = uiState.selectedGenreIndex,
-                            activeSlice = uiState.activeGenreSlice,
-                            onSelectSlice = { idx ->
-                                onIntent(DashboardIntent.SelectGenreSlice(idx))
-                            },
-                        )
+                        EditorialRevealItem(index = 8, key = "profile_cards") {
+                            GenreDonutChartCard(
+                                slices = snapshot.genreSlices,
+                                selectedIndex = uiState.selectedGenreIndex,
+                                activeSlice = uiState.activeGenreSlice,
+                                onSelectSlice = { idx ->
+                                    onIntent(DashboardIntent.SelectGenreSlice(idx))
+                                },
+                            )
+                        }
                     }
 
                     // 90-Day Dot-Matrix Heatmap
@@ -617,13 +645,15 @@ fun DashboardScreen(
                         key = "heatmap_card",
                         contentType = "heatmap",
                     ) {
-                        ObsidianActivityHeatmapCard(
-                            cells = snapshot.heatmapCells,
-                            selectedCell = uiState.selectedHeatmapCell,
-                            onSelectCell = { cell ->
-                                onIntent(DashboardIntent.SelectHeatmapCell(cell))
-                            },
-                        )
+                        EditorialRevealItem(index = 9, key = "profile_cards") {
+                            ObsidianActivityHeatmapCard(
+                                cells = snapshot.heatmapCells,
+                                selectedCell = uiState.selectedHeatmapCell,
+                                onSelectCell = { cell ->
+                                    onIntent(DashboardIntent.SelectHeatmapCell(cell))
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -676,6 +706,7 @@ private fun SyncStatusChip(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
+            .triackFocusRing(shape = TriackShapes.PillShape)
             .clip(TriackShapes.PillShape)
             .background(palette.card)
             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -737,6 +768,7 @@ private fun FavoriteFourShowcaseCard(
                     style = TriackTypography.NumericMeta,
                     color = palette.accent,
                     modifier = Modifier
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .clickable(
                             interactionSource = editInteraction,
@@ -755,6 +787,7 @@ private fun FavoriteFourShowcaseCard(
                 for (slot in 0 until 4) {
                     val bundle = favorites.getOrNull(slot)
                     if (bundle != null) {
+                        val slotShape = RoundedCornerShape(10.dp)
                         EditorialPosterPlate(
                             title = bundle.media.title,
                             mediaType = bundle.media.mediaType,
@@ -766,6 +799,7 @@ private fun FavoriteFourShowcaseCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(2f / 3f)
+                                .triackFocusRing(shape = slotShape)
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = bundle.media.title,
@@ -778,6 +812,7 @@ private fun FavoriteFourShowcaseCard(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(2f / 3f)
+                                .triackFocusRing(shape = RoundedCornerShape(10.dp))
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.elevated)
                                 .hairlineBorder(
@@ -846,6 +881,7 @@ private fun YearlyGoalCard(
                     style = TriackTypography.NumericMeta,
                     color = palette.accent,
                     modifier = Modifier
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .clickable(
                             interactionSource = editInteraction,
@@ -905,6 +941,7 @@ private fun EditProfileSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var displayName by rememberSaveable { mutableStateOf(initialName) }
     var handle by rememberSaveable { mutableStateOf(initialHandle) }
@@ -932,12 +969,16 @@ private fun EditProfileSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.elevated,
         contentColor = palette.textPrimary,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
@@ -957,6 +998,7 @@ private fun EditProfileSheet(
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 44.dp)
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .background(palette.card)
                         .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -1029,6 +1071,7 @@ private fun EditProfileSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 50.dp)
                     .triackPressScale(saveInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(palette.activePillBg)
                     .clickable(
@@ -1062,17 +1105,22 @@ private fun FavoriteFourPickerSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.elevated,
         contentColor = palette.textPrimary,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1116,6 +1164,7 @@ private fun FavoriteFourPickerSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .triackFocusRing(shape = TriackShapes.ControlShape)
                                 .clip(TriackShapes.ControlShape)
                                 .background(if (isPinned) palette.card else Color.Transparent)
                                 .hairlineBorder(

@@ -58,6 +58,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -68,14 +73,18 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.AniListAuthState
 import com.triack.app.domain.model.HomeDiscoveryCategory
@@ -212,6 +221,15 @@ fun SettingsVaultScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.canvas)
+                .onPreviewKeyEvent { keyEvent ->
+                    if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
+                        haptics.tick()
+                        onNavigateBack()
+                        true
+                    } else {
+                        false
+                    }
+                }
                 .verticalScroll(rememberScrollState())
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .navigationBarsPadding()
@@ -229,6 +247,7 @@ fun SettingsVaultScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .triackPressScale(backInteraction)
+                        .triackFocusRing(shape = CircleShape)
                         .clip(CircleShape)
                         .background(palette.card)
                         .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -275,22 +294,17 @@ fun SettingsVaultScreen(
                             style = TriackTypography.CardTitleCompact,
                             color = palette.textPrimary,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            AppThemeMode.entries.forEach { mode ->
-                                SettingsOptionPill(
-                                    label = mode.label,
-                                    selected = prefs.themeMode == mode,
-                                    onClick = {
-                                        haptics.tick()
-                                        onIntent(SettingsVaultIntent.SetThemeMode(mode))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        SlidingSegmentedPillBar(
+                            labels = AppThemeMode.entries.map { it.label },
+                            selectedIndex = prefs.themeMode.ordinal,
+                            onSelectIndex = { idx ->
+                                val chosen = AppThemeMode.entries[idx]
+                                if (chosen != prefs.themeMode) {
+                                    haptics.tick()
+                                    onIntent(SettingsVaultIntent.SetThemeMode(chosen))
+                                }
+                            },
+                        )
                     }
 
                     TriackHairlineDivider()
@@ -304,7 +318,21 @@ fun SettingsVaultScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(rememberScrollState())
+                                .triackDirectionalKeys(
+                                    onPrevious = {
+                                        val entries = HomeDiscoveryCategory.entries
+                                        val prev = (prefs.defaultHomeCategory.ordinal - 1 + entries.size) % entries.size
+                                        haptics.tick()
+                                        onIntent(SettingsVaultIntent.SetDefaultHomeCategory(entries[prev]))
+                                    },
+                                    onNext = {
+                                        val entries = HomeDiscoveryCategory.entries
+                                        val next = (prefs.defaultHomeCategory.ordinal + 1) % entries.size
+                                        haptics.tick()
+                                        onIntent(SettingsVaultIntent.SetDefaultHomeCategory(entries[next]))
+                                    },
+                                ),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             HomeDiscoveryCategory.entries.forEach { cat ->
@@ -328,22 +356,17 @@ fun SettingsVaultScreen(
                             style = TriackTypography.CardTitleCompact,
                             color = palette.textPrimary,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            LibraryLayoutMode.entries.forEach { layout ->
-                                SettingsOptionPill(
-                                    label = layout.label,
-                                    selected = prefs.libraryLayoutMode == layout,
-                                    onClick = {
-                                        haptics.tick()
-                                        onIntent(SettingsVaultIntent.SetLibraryLayoutMode(layout))
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        SlidingSegmentedPillBar(
+                            labels = LibraryLayoutMode.entries.map { it.label },
+                            selectedIndex = prefs.libraryLayoutMode.ordinal,
+                            onSelectIndex = { idx ->
+                                val chosen = LibraryLayoutMode.entries[idx]
+                                if (chosen != prefs.libraryLayoutMode) {
+                                    haptics.tick()
+                                    onIntent(SettingsVaultIntent.SetLibraryLayoutMode(chosen))
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -937,6 +960,7 @@ private fun SettingsOptionPill(
         modifier = modifier
             .defaultMinSize(minHeight = 40.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = TriackShapes.PillShape)
             .clip(TriackShapes.PillShape)
             .background(if (selected) palette.activePillBg else palette.elevated)
             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -1016,6 +1040,7 @@ private fun VaultRowHeader(
             if (guideLabel != null && onOpenGuide != null) {
                 Row(
                     modifier = Modifier
+                        .triackFocusRing(shape = TriackShapes.PillShape)
                         .clip(TriackShapes.PillShape)
                         .clickable(role = Role.Button, onClick = onOpenGuide)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1062,6 +1087,7 @@ private fun VaultPrimaryButton(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 46.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = TriackShapes.PillShape)
             .clip(TriackShapes.PillShape)
             .background(palette.activePillBg)
             .clickable(
@@ -1093,6 +1119,7 @@ private fun VaultSecondaryButton(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 46.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = TriackShapes.PillShape)
             .clip(TriackShapes.PillShape)
             .background(palette.elevated)
             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)

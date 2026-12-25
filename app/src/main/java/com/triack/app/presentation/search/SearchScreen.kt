@@ -1,5 +1,16 @@
 package com.triack.app.presentation.search
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,6 +63,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,16 +75,23 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
+import com.triack.app.core.designsystem.components.EditorialRevealItem
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
+import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.UnifiedSearchResult
@@ -198,7 +221,18 @@ fun SearchScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .onFocusChanged { searchFocused = it.isFocused },
+                                    .onFocusChanged { searchFocused = it.isFocused }
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (keyEvent.type == KeyEventType.KeyDown &&
+                                            keyEvent.key == Key.Escape &&
+                                            uiState.query.isNotEmpty()
+                                        ) {
+                                            onIntent(SearchIntent.ClearQuery)
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    },
                             )
                         }
                         if (uiState.query.isNotEmpty()) {
@@ -221,7 +255,19 @@ fun SearchScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalScroll(rememberScrollState())
+                            .triackDirectionalKeys(
+                                onPrevious = {
+                                    val entries = SearchMediaCategory.entries
+                                    val idx = uiState.selectedCategory.ordinal
+                                    onIntent(SearchIntent.SelectCategory(entries[(idx - 1 + entries.size) % entries.size]))
+                                },
+                                onNext = {
+                                    val entries = SearchMediaCategory.entries
+                                    val idx = uiState.selectedCategory.ordinal
+                                    onIntent(SearchIntent.SelectCategory(entries[(idx + 1) % entries.size]))
+                                },
+                            ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         SearchMediaCategory.entries.forEach { category ->
@@ -276,6 +322,7 @@ fun SearchScreen(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .triackPressScale(vaultInteraction)
+                                    .triackFocusRing(shape = TriackShapes.PillShape)
                                     .clip(TriackShapes.PillShape)
                                     .background(palette.activePillBg)
                                     .clickable(
@@ -334,13 +381,18 @@ fun SearchScreen(
                     key = { _, item -> "search_${item.id}" },
                     contentType = { _, _ -> "search_result" },
                 ) { index, result ->
-                    UnifiedSearchResultRow(
-                        result = result,
-                        alreadyInLibrary = result.id in uiState.importedMediaIds,
-                        isFirst = index == 0,
-                        isLast = index == totalCount - 1,
-                        onClick = { onIntent(SearchIntent.ImportAndOpenMedia(result)) },
-                    )
+                    EditorialRevealItem(
+                        index = index,
+                        key = uiState.query to uiState.selectedCategory,
+                    ) {
+                        UnifiedSearchResultRow(
+                            result = result,
+                            alreadyInLibrary = result.id in uiState.importedMediaIds,
+                            isFirst = index == 0,
+                            isLast = index == totalCount - 1,
+                            onClick = { onIntent(SearchIntent.ImportAndOpenMedia(result)) },
+                        )
+                    }
                 }
             }
         }
@@ -356,6 +408,9 @@ private fun UnifiedSearchResultRow(
     onClick: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val reducedMotion = LocalReducedMotion.current
+    val sharedScope = LocalSharedTransitionScope.current
+    val animatedScope = LocalAnimatedVisibilityScope.current
     val groupShape = remember(isFirst, isLast) {
         when {
             isFirst && isLast -> RoundedCornerShape(TriackShapes.CardCorner)
@@ -374,6 +429,7 @@ private fun UnifiedSearchResultRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
+            .triackFocusRing(shape = groupShape)
             .clip(groupShape)
             .background(palette.card)
             .clickable(
@@ -401,7 +457,20 @@ private fun UnifiedSearchResultRow(
                 cornerRadius = TriackShapes.PosterCorner,
                 modifier = Modifier
                     .width(48.dp)
-                    .aspectRatio(2f / 3f),
+                    .aspectRatio(2f / 3f)
+                    .let { base ->
+                        if (!reducedMotion && sharedScope != null && animatedScope != null) {
+                            with(sharedScope) {
+                                base.sharedElement(
+                                    sharedContentState = rememberSharedContentState(key = "poster_${result.id}"),
+                                    animatedVisibilityScope = animatedScope,
+                                    boundsTransform = TriackMotion.PosterBoundsTransform,
+                                )
+                            }
+                        } else {
+                            base
+                        }
+                    },
             )
 
             Column(
@@ -443,21 +512,39 @@ private fun UnifiedSearchResultRow(
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = if (alreadyInLibrary) Icons.Rounded.Check else Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = if (alreadyInLibrary) TriackColors.JadeMint else palette.activePillContent,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = if (alreadyInLibrary) "In Library" else "Track",
-                        style = TriackTypography.ChipLabel,
-                        color = if (alreadyInLibrary) palette.textPrimary else palette.activePillContent,
-                    )
+                AnimatedContent(
+                    targetState = alreadyInLibrary,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(TriackMotion.snapSpring()) + scaleIn(
+                                initialScale = 0.88f,
+                                animationSpec = TriackMotion.snapSpring(),
+                            )) togetherWith (fadeOut(TriackMotion.snapSpring()) + scaleOut(
+                                targetScale = 0.88f,
+                                animationSpec = TriackMotion.snapSpring(),
+                            ))
+                        }
+                    },
+                    label = "searchTrackBadge",
+                ) { tracked ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (tracked) Icons.Rounded.Check else Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = if (tracked) TriackColors.JadeMint else palette.activePillContent,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = if (tracked) "In Library" else "Track",
+                            style = TriackTypography.ChipLabel,
+                            color = if (tracked) palette.textPrimary else palette.activePillContent,
+                        )
+                    }
                 }
             }
         }
@@ -484,6 +571,7 @@ private fun MediaCategoryFilterChip(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = shape)
             .clip(shape)
             .background(
                 if (selected) palette.activePillBg else palette.card,

@@ -1,5 +1,11 @@
 package com.triack.app.presentation.dashboard.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -32,7 +38,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.triack.app.core.designsystem.components.TonalPanel
+import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
@@ -61,6 +69,7 @@ fun ObsidianActivityHeatmapCard(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
 
     val prepared = remember(cells) {
@@ -132,13 +141,25 @@ fun ObsidianActivityHeatmapCard(
                         style = TriackTypography.CardTitle,
                         color = palette.textPrimary,
                     )
-                    Text(
-                        text = selectedCell?.let { cell ->
-                            "${cell.dateString} · ${cell.totalUnits} logged · ${cell.totalMinutes}m"
-                        } ?: "90-day cadence matrix",
-                        style = TriackTypography.NumericMeta,
-                        color = if (selectedCell != null) palette.accent else palette.textSecondary,
-                    )
+                    AnimatedContent(
+                        targetState = selectedCell,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(TriackMotion.snapSpring()) togetherWith fadeOut(TriackMotion.snapSpring())
+                            }
+                        },
+                        label = "heatmapCellReadout",
+                    ) { cell ->
+                        Text(
+                            text = cell?.let { c ->
+                                "${c.dateString} · ${c.totalUnits} logged · ${c.totalMinutes}m"
+                            } ?: "90-day cadence matrix",
+                            style = TriackTypography.NumericMeta,
+                            color = if (cell != null) palette.accent else palette.textSecondary,
+                        )
+                    }
                 }
 
                 Text(

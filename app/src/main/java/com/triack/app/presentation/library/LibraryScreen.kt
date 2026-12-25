@@ -1,5 +1,8 @@
 package com.triack.app.presentation.library
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -7,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -85,8 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
+import com.triack.app.core.designsystem.components.EditorialRevealItem
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
+import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
@@ -100,6 +107,8 @@ import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
+import com.triack.app.core.designsystem.theme.triackDirectionalKeys
+import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.BookTrackingUnit
 import com.triack.app.domain.model.MediaDetailBundle
@@ -113,11 +122,18 @@ import kotlin.math.roundToInt
 fun LibraryRoute(
     onOpenMediaDetail: (String) -> Unit,
     onOpenSearch: () -> Unit,
+    openAddTrigger: Int = 0,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalTriackHaptics.current
+
+    LaunchedEffect(openAddTrigger) {
+        if (openAddTrigger > 0) {
+            viewModel.onIntent(LibraryIntent.OpenCustomAdd)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -270,6 +286,7 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .triackPressScale(addInteraction)
+                                        .triackFocusRing(shape = CircleShape)
                                         .clip(CircleShape)
                                         .background(palette.elevated)
                                         .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -295,10 +312,25 @@ fun LibraryScreen(
                         }
 
                         // Media type filter pills
+                        val typeOptions = remember { listOf<MediaType?>(null) + MediaType.entries }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalScroll(rememberScrollState())
+                                .triackDirectionalKeys(
+                                    onPrevious = {
+                                        val idx = typeOptions.indexOf(uiState.selectedTypeFilter).coerceAtLeast(0)
+                                        val prev = typeOptions[(idx - 1 + typeOptions.size) % typeOptions.size]
+                                        haptics.tick()
+                                        onIntent(LibraryIntent.FilterByType(prev))
+                                    },
+                                    onNext = {
+                                        val idx = typeOptions.indexOf(uiState.selectedTypeFilter).coerceAtLeast(0)
+                                        val next = typeOptions[(idx + 1) % typeOptions.size]
+                                        haptics.tick()
+                                        onIntent(LibraryIntent.FilterByType(next))
+                                    },
+                                ),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             LibraryFilterChip(
@@ -330,7 +362,21 @@ fun LibraryScreen(
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .horizontalScroll(rememberScrollState()),
+                                    .horizontalScroll(rememberScrollState())
+                                    .triackDirectionalKeys(
+                                        onPrevious = {
+                                            val entries = LibraryStatusFilter.entries
+                                            val prev = (uiState.selectedStatusFilter.ordinal - 1 + entries.size) % entries.size
+                                            haptics.tick()
+                                            onIntent(LibraryIntent.FilterByStatus(entries[prev]))
+                                        },
+                                        onNext = {
+                                            val entries = LibraryStatusFilter.entries
+                                            val next = (uiState.selectedStatusFilter.ordinal + 1) % entries.size
+                                            haptics.tick()
+                                            onIntent(LibraryIntent.FilterByStatus(entries[next]))
+                                        },
+                                    ),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 LibraryStatusFilter.entries.forEach { status ->
@@ -351,6 +397,7 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 36.dp)
                                         .triackPressScale(sortInteraction)
+                                        .triackFocusRing(shape = TriackShapes.PillShape)
                                         .clip(TriackShapes.PillShape)
                                         .background(palette.card)
                                         .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -473,6 +520,7 @@ fun LibraryScreen(
                                             .fillMaxWidth()
                                             .defaultMinSize(minHeight = 50.dp)
                                             .triackPressScale(showcaseInteraction)
+                                            .triackFocusRing(shape = TriackShapes.PillShape)
                                             .clip(TriackShapes.PillShape)
                                             .background(palette.activePillBg)
                                             .clickable(
@@ -500,6 +548,7 @@ fun LibraryScreen(
                                                 .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .triackPressScale(addCustomInteraction)
+                                                .triackFocusRing(shape = TriackShapes.ControlShape)
                                                 .clip(TriackShapes.ControlShape)
                                                 .background(palette.elevated)
                                                 .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
@@ -525,6 +574,7 @@ fun LibraryScreen(
                                                 .weight(1f)
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .triackPressScale(searchInteraction)
+                                                .triackFocusRing(shape = TriackShapes.ControlShape)
                                                 .clip(TriackShapes.ControlShape)
                                                 .background(palette.elevated)
                                                 .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
@@ -573,6 +623,7 @@ fun LibraryScreen(
                                     val resetInteraction = remember { MutableInteractionSource() }
                                     Box(
                                         modifier = Modifier
+                                            .triackFocusRing(shape = TriackShapes.PillShape)
                                             .clip(TriackShapes.PillShape)
                                             .background(palette.elevated)
                                             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -679,6 +730,7 @@ fun LibraryScreen(
                                     key = { chunk -> "grid_${chunk.joinToString("_") { it.media.id }}" },
                                     contentType = { "poster_grid_row" },
                                 ) { rowBundles ->
+                                    val rowIndex = rows.indexOf(rowBundles).coerceAtLeast(0)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -688,18 +740,26 @@ fun LibraryScreen(
                                         for (slot in 0 until 3) {
                                             val bundle = rowBundles.getOrNull(slot)
                                             if (bundle != null) {
-                                                LibraryGridPosterTile(
-                                                    bundle = bundle,
-                                                    onOpenDetail = {
-                                                        haptics.tick()
-                                                        onOpenMediaDetail(bundle.media.id)
-                                                    },
-                                                    onOpenQuickSheet = {
-                                                        haptics.tick()
-                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
-                                                    },
+                                                EditorialRevealItem(
+                                                    index = rowIndex * 3 + slot,
+                                                    key = uiState.layoutMode to uiState.selectedStatusFilter,
                                                     modifier = Modifier.weight(1f),
-                                                )
+                                                ) {
+                                                    LibraryGridPosterTile(
+                                                        bundle = bundle,
+                                                        sharedScope = if (reducedMotion) null else sharedScope,
+                                                        animatedScope = if (reducedMotion) null else animatedScope,
+                                                        onOpenDetail = {
+                                                            haptics.tick()
+                                                            onOpenMediaDetail(bundle.media.id)
+                                                        },
+                                                        onOpenQuickSheet = {
+                                                            haptics.tick()
+                                                            onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                        },
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
                                             } else {
                                                 Spacer(modifier = Modifier.weight(1f))
                                             }
@@ -719,21 +779,28 @@ fun LibraryScreen(
                                     ) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             uiState.filteredItems.forEachIndexed { index, bundle ->
-                                                LibraryCompactRow(
-                                                    bundle = bundle,
-                                                    onOpenDetail = {
-                                                        haptics.tick()
-                                                        onOpenMediaDetail(bundle.media.id)
-                                                    },
-                                                    onQuickNext = {
-                                                        haptics.confirm()
-                                                        onIntent(LibraryIntent.QuickAdvanceNext(bundle))
-                                                    },
-                                                    onOpenQuickSheet = {
-                                                        haptics.tick()
-                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
-                                                    },
-                                                )
+                                                EditorialRevealItem(
+                                                    index = index,
+                                                    key = uiState.layoutMode to uiState.selectedStatusFilter,
+                                                ) {
+                                                    LibraryCompactRow(
+                                                        bundle = bundle,
+                                                        sharedScope = if (reducedMotion) null else sharedScope,
+                                                        animatedScope = if (reducedMotion) null else animatedScope,
+                                                        onOpenDetail = {
+                                                            haptics.tick()
+                                                            onOpenMediaDetail(bundle.media.id)
+                                                        },
+                                                        onQuickNext = {
+                                                            haptics.confirm()
+                                                            onIntent(LibraryIntent.QuickAdvanceNext(bundle))
+                                                        },
+                                                        onOpenQuickSheet = {
+                                                            haptics.tick()
+                                                            onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                        },
+                                                    )
+                                                }
                                                 if (index < uiState.filteredItems.lastIndex) {
                                                     TriackHairlineDivider(
                                                         modifier = Modifier.padding(start = 64.dp, end = 16.dp),
@@ -756,23 +823,28 @@ fun LibraryScreen(
                                     ) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             uiState.filteredItems.forEachIndexed { index, bundle ->
-                                                LibraryCollectionRow(
-                                                    bundle = bundle,
-                                                    sharedScope = if (reducedMotion) null else sharedScope,
-                                                    animatedScope = if (reducedMotion) null else animatedScope,
-                                                    onOpenDetail = {
-                                                        haptics.tick()
-                                                        onOpenMediaDetail(bundle.media.id)
-                                                    },
-                                                    onQuickNext = {
-                                                        haptics.confirm()
-                                                        onIntent(LibraryIntent.QuickAdvanceNext(bundle))
-                                                    },
-                                                    onOpenQuickSheet = {
-                                                        haptics.tick()
-                                                        onIntent(LibraryIntent.OpenQuickProgress(bundle))
-                                                    },
-                                                )
+                                                EditorialRevealItem(
+                                                    index = index,
+                                                    key = uiState.layoutMode to uiState.selectedStatusFilter,
+                                                ) {
+                                                    LibraryCollectionRow(
+                                                        bundle = bundle,
+                                                        sharedScope = if (reducedMotion) null else sharedScope,
+                                                        animatedScope = if (reducedMotion) null else animatedScope,
+                                                        onOpenDetail = {
+                                                            haptics.tick()
+                                                            onOpenMediaDetail(bundle.media.id)
+                                                        },
+                                                        onQuickNext = {
+                                                            haptics.confirm()
+                                                            onIntent(LibraryIntent.QuickAdvanceNext(bundle))
+                                                        },
+                                                        onOpenQuickSheet = {
+                                                            haptics.tick()
+                                                            onIntent(LibraryIntent.OpenQuickProgress(bundle))
+                                                        },
+                                                    )
+                                                }
                                                 if (index < uiState.filteredItems.lastIndex) {
                                                     TriackHairlineDivider(
                                                         modifier = Modifier.padding(start = 88.dp, end = 16.dp),
@@ -844,46 +916,76 @@ private fun LayoutToggleControl(
     onSelectMode: (LibraryLayoutMode) -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
-    Row(
+    val reducedMotion = LocalReducedMotion.current
+    val options = listOf(
+        Triple(LibraryLayoutMode.POSTER_GRID, Icons.Rounded.GridView, "Poster Grid"),
+        Triple(LibraryLayoutMode.COMPACT_LIST, Icons.AutoMirrored.Rounded.FormatListBulleted, "Compact List"),
+        Triple(LibraryLayoutMode.DETAILED_LIST, Icons.Rounded.ViewAgenda, "Detailed List"),
+    )
+    val selectedIndex = options.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)
+    val slotSizeDp = 36.dp
+    val spacingDp = 2.dp
+    val indicatorOffset by animateDpAsState(
+        targetValue = (slotSizeDp + spacingDp) * selectedIndex,
+        animationSpec = if (reducedMotion) snap() else TriackMotion.dockIndicatorSpring(),
+        label = "libraryLayoutPillOffset",
+    )
+
+    Box(
         modifier = Modifier
             .height(44.dp)
             .clip(TriackShapes.PillShape)
             .background(palette.card)
             .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+            .triackDirectionalKeys(
+                onPrevious = {
+                    val prev = options[(selectedIndex - 1 + options.size) % options.size].first
+                    onSelectMode(prev)
+                },
+                onNext = {
+                    val next = options[(selectedIndex + 1) % options.size].first
+                    onSelectMode(next)
+                },
+            )
             .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        val options = listOf(
-            Triple(LibraryLayoutMode.POSTER_GRID, Icons.Rounded.GridView, "Poster Grid"),
-            Triple(LibraryLayoutMode.COMPACT_LIST, Icons.AutoMirrored.Rounded.FormatListBulleted, "Compact List"),
-            Triple(LibraryLayoutMode.DETAILED_LIST, Icons.Rounded.ViewAgenda, "Detailed List"),
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorOffset)
+                .size(slotSizeDp)
+                .clip(CircleShape)
+                .background(palette.activePillBg),
         )
-        options.forEach { (mode, icon, label) ->
-            val selected = selectedMode == mode
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .triackPressScale(interaction)
-                    .clip(CircleShape)
-                    .background(if (selected) palette.activePillBg else Color.Transparent)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                        onClickLabel = label,
-                    ) {
-                        onSelectMode(mode)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (selected) palette.activePillContent else palette.textTertiary,
-                    modifier = Modifier.size(17.dp),
-                )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacingDp),
+        ) {
+            options.forEach { (mode, icon, label) ->
+                val selected = selectedMode == mode
+                val interaction = remember(mode) { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .size(slotSizeDp)
+                        .triackPressScale(interaction)
+                        .clip(CircleShape)
+                        .triackFocusRing(shape = CircleShape, ringColor = palette.accent)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = label,
+                        ) {
+                            onSelectMode(mode)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (selected) palette.activePillContent else palette.textTertiary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
     }
@@ -896,10 +998,13 @@ private fun SpotlightPosterCard(
 ) {
     val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
+    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
     Column(
         modifier = Modifier
             .width(126.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = posterShape)
+            .clip(posterShape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -949,15 +1054,20 @@ private fun SpotlightPosterCard(
 @Composable
 private fun LibraryGridPosterTile(
     bundle: MediaDetailBundle,
+    sharedScope: androidx.compose.animation.SharedTransitionScope? = null,
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     onOpenDetail: () -> Unit,
     onOpenQuickSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = TriackThemeTokens.palette
     val interaction = remember { MutableInteractionSource() }
+    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
     Column(
         modifier = modifier
             .triackPressScale(interaction)
+            .triackFocusRing(shape = posterShape)
+            .clip(posterShape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -977,7 +1087,20 @@ private fun LibraryGridPosterTile(
             cornerRadius = TriackShapes.PosterCorner,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .let { base ->
+                    if (sharedScope != null && animatedScope != null) {
+                        with(sharedScope) {
+                            base.sharedElement(
+                                sharedContentState = rememberSharedContentState(key = "poster_${bundle.media.id}"),
+                                animatedVisibilityScope = animatedScope,
+                                boundsTransform = TriackMotion.PosterBoundsTransform,
+                            )
+                        }
+                    } else {
+                        base
+                    }
+                },
         )
 
         Row(
@@ -1009,6 +1132,7 @@ private fun LibraryGridPosterTile(
             Box(
                 modifier = Modifier
                     .size(26.dp)
+                    .triackFocusRing(shape = CircleShape)
                     .clip(CircleShape)
                     .background(palette.elevated)
                     .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -1035,6 +1159,8 @@ private fun LibraryGridPosterTile(
 @Composable
 private fun LibraryCompactRow(
     bundle: MediaDetailBundle,
+    sharedScope: androidx.compose.animation.SharedTransitionScope? = null,
+    animatedScope: androidx.compose.animation.AnimatedVisibilityScope? = null,
     onOpenDetail: () -> Unit,
     onQuickNext: () -> Unit,
     onOpenQuickSheet: () -> Unit,
@@ -1046,6 +1172,7 @@ private fun LibraryCompactRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .triackFocusRing(shape = TriackShapes.CardShape)
             .clickable(
                 interactionSource = rowInteraction,
                 indication = LocalIndication.current,
@@ -1065,7 +1192,20 @@ private fun LibraryCompactRow(
             cornerRadius = 6.dp,
             modifier = Modifier
                 .width(38.dp)
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .let { base ->
+                    if (sharedScope != null && animatedScope != null) {
+                        with(sharedScope) {
+                            base.sharedElement(
+                                sharedContentState = rememberSharedContentState(key = "poster_${bundle.media.id}"),
+                                animatedVisibilityScope = animatedScope,
+                                boundsTransform = TriackMotion.PosterBoundsTransform,
+                            )
+                        }
+                    } else {
+                        base
+                    }
+                },
         )
 
         Column(
@@ -1092,6 +1232,7 @@ private fun LibraryCompactRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
+                .triackFocusRing(shape = CircleShape)
                 .clip(CircleShape)
                 .clickable(
                     interactionSource = moreInteraction,
@@ -1116,6 +1257,7 @@ private fun LibraryCompactRow(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
                     .triackPressScale(plusInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(palette.elevated)
                     .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
@@ -1155,6 +1297,7 @@ private fun LibraryCollectionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .triackFocusRing(shape = TriackShapes.CardShape)
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -1254,6 +1397,7 @@ private fun LibraryCollectionRow(
             Box(
                 modifier = Modifier
                     .size(40.dp)
+                    .triackFocusRing(shape = CircleShape)
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = moreInteraction,
@@ -1277,6 +1421,7 @@ private fun LibraryCollectionRow(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 44.dp)
                     .triackPressScale(nextInteraction, enabled = !isDone)
+                    .triackFocusRing(shape = TriackShapes.PillShape, enabled = !isDone)
                     .clip(TriackShapes.PillShape)
                     .background(if (isDone) palette.elevated else palette.activePillBg)
                     .clickable(
@@ -1322,6 +1467,7 @@ private fun QuickLibraryProgressSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxUnit = bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 50, 999)
     var draftUnit by rememberSaveable(bundle.media.id, bundle.status.currentUnit, bundle.status.bookUnitMode) {
@@ -1335,6 +1481,7 @@ private fun QuickLibraryProgressSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.elevated,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.78f),
@@ -1342,6 +1489,9 @@ private fun QuickLibraryProgressSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
@@ -1362,23 +1512,17 @@ private fun QuickLibraryProgressSheet(
             }
 
             if (bundle.media.mediaType == MediaType.BOOK) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BookTrackingUnit.entries.forEach { unitMode ->
-                        val active = bundle.status.bookUnitMode == unitMode
-                        LibraryCompactFilterChip(
-                            label = "Track by ${unitMode.plural}",
-                            selected = active,
-                            onClick = {
-                                haptics.tick()
-                                onToggleBookUnit(unitMode)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                SlidingSegmentedPillBar(
+                    labels = BookTrackingUnit.entries.map { "Track by ${it.plural}" },
+                    selectedIndex = bundle.status.bookUnitMode.ordinal,
+                    onSelectIndex = { idx ->
+                        val chosen = BookTrackingUnit.entries[idx]
+                        if (chosen != bundle.status.bookUnitMode) {
+                            haptics.tick()
+                            onToggleBookUnit(chosen)
+                        }
+                    },
+                )
             }
 
             // Stepper + direct input
@@ -1403,6 +1547,7 @@ private fun QuickLibraryProgressSheet(
                             modifier = Modifier
                                 .size(48.dp)
                                 .triackPressScale(minusInteraction)
+                                .triackFocusRing(shape = CircleShape)
                                 .clip(CircleShape)
                                 .background(palette.elevated)
                                 .hairlineBorder(shape = CircleShape, color = palette.border)
@@ -1444,6 +1589,7 @@ private fun QuickLibraryProgressSheet(
                             modifier = Modifier
                                 .size(48.dp)
                                 .triackPressScale(plusInteraction)
+                                .triackFocusRing(shape = CircleShape)
                                 .clip(CircleShape)
                                 .background(palette.accent)
                                 .clickable(
@@ -1533,6 +1679,7 @@ private fun QuickLibraryProgressSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 50.dp)
                     .triackPressScale(saveInteraction)
+                    .triackFocusRing(shape = TriackShapes.PillShape)
                     .clip(TriackShapes.PillShape)
                     .background(palette.activePillBg)
                     .clickable(
@@ -1559,6 +1706,7 @@ private fun QuickLibraryProgressSheet(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 46.dp)
+                        .triackFocusRing(shape = TriackShapes.ControlShape)
                         .clip(TriackShapes.ControlShape)
                         .background(palette.card)
                         .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
@@ -1581,6 +1729,7 @@ private fun QuickLibraryProgressSheet(
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 46.dp)
+                        .triackFocusRing(shape = TriackShapes.ControlShape)
                         .clip(TriackShapes.ControlShape)
                         .background(palette.destructive.copy(alpha = 0.14f))
                         .hairlineBorder(
@@ -1657,6 +1806,7 @@ private fun LibraryFilterChip(
         modifier = Modifier
             .defaultMinSize(minHeight = 44.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = shape)
             .clip(shape)
             .background(if (selected) palette.activePillBg else palette.card)
             .let { mod ->
@@ -1693,6 +1843,7 @@ private fun LibraryCompactFilterChip(
         modifier = modifier
             .defaultMinSize(minHeight = 36.dp)
             .triackPressScale(interaction)
+            .triackFocusRing(shape = shape)
             .clip(shape)
             .background(if (selected) palette.activePillBg else palette.card)
             .let { mod ->
@@ -1724,6 +1875,7 @@ private fun CustomMediaAddSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by rememberSaveable { mutableStateOf("") }
     var selectedType by rememberSaveable { mutableStateOf(MediaType.TV) }
@@ -1746,6 +1898,7 @@ private fun CustomMediaAddSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = palette.elevated,
         contentColor = palette.textPrimary,
         scrimColor = Color.Black.copy(alpha = 0.78f),
@@ -1753,6 +1906,9 @@ private fun CustomMediaAddSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = if (reducedMotion) snap() else TriackMotion.sheetMorphSpring(),
+                )
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
@@ -1845,6 +2001,7 @@ private fun CustomMediaAddSheet(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 52.dp)
                     .triackPressScale(interactionSource = createInteraction, enabled = canSubmit)
+                    .triackFocusRing(shape = TriackShapes.PillShape, enabled = canSubmit)
                     .clip(TriackShapes.PillShape)
                     .background(if (canSubmit) palette.activePillBg else palette.card)
                     .clickable(
