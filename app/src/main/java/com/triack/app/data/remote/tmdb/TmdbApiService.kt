@@ -2,7 +2,9 @@ package com.triack.app.data.remote.tmdb
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Query
 
 interface TmdbApiService {
@@ -38,11 +40,49 @@ interface TmdbApiService {
         @Query("language") language: String = "en-US",
         @Query("page") page: Int = 1,
     ): TmdbMultiSearchResponseDto
+
+    @GET("3/authentication/token/new")
+    suspend fun createRequestToken(): TmdbRequestTokenResponseDto
+
+    @POST("3/authentication/session/new")
+    suspend fun createSession(
+        @Body body: TmdbCreateSessionRequestDto,
+    ): TmdbSessionResponseDto
+
+    @GET("3/account")
+    suspend fun getAccountDetails(
+        @Query("session_id") sessionId: String,
+    ): TmdbAccountDetailsDto
 }
+
+@Serializable
+data class TmdbRequestTokenResponseDto(
+    @SerialName("success") val success: Boolean = false,
+    @SerialName("request_token") val requestToken: String? = null,
+)
+
+@Serializable
+data class TmdbCreateSessionRequestDto(
+    @SerialName("request_token") val requestToken: String,
+)
+
+@Serializable
+data class TmdbSessionResponseDto(
+    @SerialName("success") val success: Boolean = false,
+    @SerialName("session_id") val sessionId: String? = null,
+)
+
+@Serializable
+data class TmdbAccountDetailsDto(
+    @SerialName("id") val id: Long = 0L,
+    @SerialName("username") val username: String? = null,
+    @SerialName("name") val name: String? = null,
+)
 
 @Serializable
 data class TmdbMultiSearchResponseDto(
     @SerialName("page") val page: Int = 1,
+    @SerialName("total_pages") val totalPages: Int = 1,
     @SerialName("results") val results: List<TmdbSearchResultDto> = emptyList(),
 )
 

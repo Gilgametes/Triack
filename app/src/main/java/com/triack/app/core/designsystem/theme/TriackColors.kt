@@ -2,6 +2,8 @@ package com.triack.app.core.designsystem.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.triack.app.domain.preferences.AccentPreset
+import com.triack.app.domain.preferences.GlassIntensity
 
 @Immutable
 data class TriackPalette(
@@ -13,6 +15,10 @@ data class TriackPalette(
     val raisedControl: Color,
     val floatingPillBackdrop: Color,
     val frostedCard: Color,
+    val liquidGlassBackdrop: Color,
+    val liquidGlassTint: Color,
+    val liquidRimTop: Color,
+    val liquidRimBottom: Color,
     val border: Color,
     val borderSubtle: Color,
     val frostedBorder: Color,
@@ -27,6 +33,55 @@ data class TriackPalette(
     val destructive: Color,
 )
 
+fun buildTriackPalette(
+    darkTheme: Boolean,
+    accentPreset: AccentPreset = AccentPreset.VOLT,
+    glassIntensity: GlassIntensity = GlassIntensity.LIQUID_CRYSTAL,
+): TriackPalette {
+    val base = if (darkTheme) TriackDarkPalette else TriackLightPalette
+    val resolvedAccent = Color(if (darkTheme) accentPreset.darkAccentHex else accentPreset.lightAccentHex)
+    val resolvedOnAccent = Color(if (darkTheme) accentPreset.darkOnAccentHex else accentPreset.lightOnAccentHex)
+
+    val pillBackdropAlpha = when (glassIntensity) {
+        GlassIntensity.LIQUID_CRYSTAL -> if (darkTheme) 0.56f else 0.72f
+        GlassIntensity.FROSTED -> if (darkTheme) 0.76f else 0.84f
+        GlassIntensity.SOLID -> if (darkTheme) 0.94f else 0.96f
+    }
+    val glassSurfaceAlpha = when (glassIntensity) {
+        GlassIntensity.LIQUID_CRYSTAL -> if (darkTheme) 0.44f else 0.62f
+        GlassIntensity.FROSTED -> if (darkTheme) 0.64f else 0.78f
+        GlassIntensity.SOLID -> if (darkTheme) 0.92f else 0.94f
+    }
+    val rimTopAlpha = when (glassIntensity) {
+        GlassIntensity.LIQUID_CRYSTAL -> if (darkTheme) 0.34f else 0.85f
+        GlassIntensity.FROSTED -> if (darkTheme) 0.22f else 0.60f
+        GlassIntensity.SOLID -> if (darkTheme) 0.12f else 0.24f
+    }
+    val rimBottomAlpha = when (glassIntensity) {
+        GlassIntensity.LIQUID_CRYSTAL -> if (darkTheme) 0.14f else 0.30f
+        GlassIntensity.FROSTED -> if (darkTheme) 0.08f else 0.18f
+        GlassIntensity.SOLID -> if (darkTheme) 0.04f else 0.08f
+    }
+
+    val backdropBase = if (darkTheme) Color(0xFF141418) else Color(0xFFFFFFFF)
+    val glassTint = if (darkTheme) {
+        Color.White.copy(alpha = if (glassIntensity == GlassIntensity.LIQUID_CRYSTAL) 0.05f else 0.03f)
+    } else {
+        Color.White.copy(alpha = if (glassIntensity == GlassIntensity.LIQUID_CRYSTAL) 0.32f else 0.48f)
+    }
+
+    return base.copy(
+        accent = resolvedAccent,
+        onAccent = resolvedOnAccent,
+        floatingPillBackdrop = backdropBase.copy(alpha = pillBackdropAlpha),
+        frostedCard = if (darkTheme) Color(0xFF16161B).copy(alpha = glassSurfaceAlpha) else Color(0xFF141414).copy(alpha = 0.74f),
+        liquidGlassBackdrop = backdropBase.copy(alpha = glassSurfaceAlpha),
+        liquidGlassTint = glassTint,
+        liquidRimTop = Color.White.copy(alpha = rimTopAlpha),
+        liquidRimBottom = if (darkTheme) Color.White.copy(alpha = rimBottomAlpha) else Color.Black.copy(alpha = rimBottomAlpha * 0.45f),
+    )
+}
+
 val TriackDarkPalette = TriackPalette(
     isDark = true,
     canvas = Color(0xFF0A0A0A),
@@ -34,11 +89,15 @@ val TriackDarkPalette = TriackPalette(
     card = Color(0xFF141414),
     elevated = Color(0xFF1E1E1E),
     raisedControl = Color(0xFF282828),
-    floatingPillBackdrop = Color(0xEB141414),
+    floatingPillBackdrop = Color(0x8F141418),
     frostedCard = Color(0xA6141414),
+    liquidGlassBackdrop = Color(0x70141418),
+    liquidGlassTint = Color.White.copy(alpha = 0.05f),
+    liquidRimTop = Color.White.copy(alpha = 0.34f),
+    liquidRimBottom = Color.White.copy(alpha = 0.14f),
     border = Color.White.copy(alpha = 0.08f),
     borderSubtle = Color.White.copy(alpha = 0.05f),
-    frostedBorder = Color.White.copy(alpha = 0.12f),
+    frostedBorder = Color.White.copy(alpha = 0.14f),
     textPrimary = Color(0xFFF5F5F5),
     textSecondary = Color(0xFF9E9EA8),
     textTertiary = Color(0xFF6E6E78),
@@ -57,11 +116,15 @@ val TriackLightPalette = TriackPalette(
     card = Color(0xFFFFFFFF),
     elevated = Color(0xFFEFEFED),
     raisedControl = Color(0xFFE4E4E1),
-    floatingPillBackdrop = Color(0xF0FFFFFF),
+    floatingPillBackdrop = Color(0xB8FFFFFF),
     frostedCard = Color(0xBF141414),
+    liquidGlassBackdrop = Color(0x9EFFFFFF),
+    liquidGlassTint = Color.White.copy(alpha = 0.32f),
+    liquidRimTop = Color.White.copy(alpha = 0.85f),
+    liquidRimBottom = Color.Black.copy(alpha = 0.12f),
     border = Color(0xFFE5E5E5),
     borderSubtle = Color(0xFFEEEEEE),
-    frostedBorder = Color(0x1F000000),
+    frostedBorder = Color(0x26000000),
     textPrimary = Color(0xFF111111),
     textSecondary = Color(0xFF5C5C64),
     textTertiary = Color(0xFF8A8A93),
@@ -85,8 +148,8 @@ object TriackColors {
 
     val Hairline = Color(0x14FFFFFF)
     val HairlineSubtle = Color(0x0DFFFFFF)
-    val SpecularTop = Color.White.copy(alpha = 0.12f)
-    val SpecularBottom = Color.White.copy(alpha = 0.03f)
+    val SpecularTop = Color.White.copy(alpha = 0.24f)
+    val SpecularBottom = Color.White.copy(alpha = 0.05f)
 
     val ObsidianPearl = Color(0xFFF5F5F5)
     val MutedTitanium = Color(0xFF9E9EA8)

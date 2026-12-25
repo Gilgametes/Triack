@@ -11,12 +11,15 @@ import androidx.compose.ui.platform.LocalView
 @Stable
 class TriackHaptics(
     private val view: View,
+    @Volatile var enabled: Boolean = true,
 ) {
     fun tick() {
+        if (!enabled) return
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     fun segmentTick() {
+        if (!enabled) return
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             HapticFeedbackConstants.SEGMENT_TICK
         } else {
@@ -26,6 +29,7 @@ class TriackHaptics(
     }
 
     fun confirm() {
+        if (!enabled) return
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             HapticFeedbackConstants.CONFIRM
         } else {
@@ -35,6 +39,7 @@ class TriackHaptics(
     }
 
     fun gestureEnd() {
+        if (!enabled) return
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             HapticFeedbackConstants.GESTURE_END
         } else {
@@ -44,6 +49,7 @@ class TriackHaptics(
     }
 
     fun reject() {
+        if (!enabled) return
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             HapticFeedbackConstants.REJECT
         } else {
@@ -54,7 +60,9 @@ class TriackHaptics(
 }
 
 @Composable
-fun rememberTriackHaptics(): TriackHaptics {
+fun rememberTriackHaptics(enabled: Boolean = true): TriackHaptics {
     val view = LocalView.current
-    return remember(view) { TriackHaptics(view) }
+    return remember(view) { TriackHaptics(view, enabled) }.apply {
+        this.enabled = enabled
+    }
 }

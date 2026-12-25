@@ -11,6 +11,7 @@ interface OpenLibraryApiService {
     suspend fun searchBooks(
         @Query("q") query: String,
         @Query("limit") limit: Int = 15,
+        @Query("page") page: Int = 1,
         @Query("fields") fields: String = DEFAULT_FIELDS,
     ): OpenLibrarySearchResponseDto
 

@@ -5,15 +5,22 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.triack.app.core.designsystem.audio.SoundProfile
 import com.triack.app.core.di.ApplicationScope
 import com.triack.app.core.di.IoDispatcher
 import com.triack.app.data.di.UserPreferencesDataStore
 import com.triack.app.domain.model.HomeDiscoveryCategory
+import com.triack.app.domain.preferences.AccentPreset
 import com.triack.app.domain.preferences.AppThemeMode
+import com.triack.app.domain.preferences.CardCornerStyle
+import com.triack.app.domain.preferences.GlassIntensity
 import com.triack.app.domain.preferences.LibraryLayoutMode
+import com.triack.app.domain.preferences.MotionPreference
+import com.triack.app.domain.preferences.TriackStartTab
 import com.triack.app.domain.preferences.UserPreferencesSnapshot
 import com.triack.app.domain.preferences.UserPreferencesStore
 import java.io.IOException
@@ -78,6 +85,67 @@ class DataStoreUserPreferencesStore @Inject constructor(
 
     override suspend fun setThemeMode(themeMode: AppThemeMode) {
         updatePrefs { it[KEY_THEME_MODE] = themeMode.name }
+    }
+
+    override suspend fun setAccentPreset(preset: AccentPreset) {
+        updatePrefs { it[KEY_ACCENT_PRESET] = preset.name }
+    }
+
+    override suspend fun setGlassIntensity(intensity: GlassIntensity) {
+        updatePrefs { it[KEY_GLASS_INTENSITY] = intensity.name }
+    }
+
+    override suspend fun setCardCornerStyle(style: CardCornerStyle) {
+        updatePrefs { it[KEY_CARD_CORNER_STYLE] = style.name }
+    }
+
+    override suspend fun setMotionPreference(preference: MotionPreference) {
+        updatePrefs { it[KEY_MOTION_PREFERENCE] = preference.name }
+    }
+
+    override suspend fun setStartTab(startTab: TriackStartTab) {
+        updatePrefs { it[KEY_START_TAB] = startTab.name }
+    }
+
+    override suspend fun setGridColumnCount(columns: Int) {
+        updatePrefs { it[KEY_GRID_COLUMN_COUNT] = columns.coerceIn(2, 4) }
+    }
+
+    override suspend fun setShowDockLabels(show: Boolean) {
+        updatePrefs { it[KEY_SHOW_DOCK_LABELS] = show }
+    }
+
+    override suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        updatePrefs { it[KEY_SOUND_ENABLED] = enabled }
+    }
+
+    override suspend fun setSoundProfile(profile: SoundProfile) {
+        updatePrefs { it[KEY_SOUND_PROFILE] = profile.name }
+    }
+
+    override suspend fun setSoundVolume(volume: Float) {
+        updatePrefs { it[KEY_SOUND_VOLUME] = volume.coerceIn(0f, 1f) }
+    }
+
+    override suspend fun setHapticsEnabled(enabled: Boolean) {
+        updatePrefs { it[KEY_HAPTICS_ENABLED] = enabled }
+    }
+
+    override suspend fun resetCustomizationDefaults() {
+        updatePrefs { prefs ->
+            prefs.remove(KEY_THEME_MODE)
+            prefs.remove(KEY_ACCENT_PRESET)
+            prefs.remove(KEY_GLASS_INTENSITY)
+            prefs.remove(KEY_CARD_CORNER_STYLE)
+            prefs.remove(KEY_MOTION_PREFERENCE)
+            prefs.remove(KEY_START_TAB)
+            prefs.remove(KEY_GRID_COLUMN_COUNT)
+            prefs.remove(KEY_SHOW_DOCK_LABELS)
+            prefs.remove(KEY_SOUND_ENABLED)
+            prefs.remove(KEY_SOUND_PROFILE)
+            prefs.remove(KEY_SOUND_VOLUME)
+            prefs.remove(KEY_HAPTICS_ENABLED)
+        }
     }
 
     override suspend fun updateProfile(
@@ -169,6 +237,17 @@ class DataStoreUserPreferencesStore @Inject constructor(
             defaultHomeCategory = defaultCategory,
             libraryLayoutMode = LibraryLayoutMode.fromNameOrDefault(prefs[KEY_LIBRARY_LAYOUT]),
             themeMode = AppThemeMode.fromNameOrDefault(prefs[KEY_THEME_MODE]),
+            accentPreset = AccentPreset.fromNameOrDefault(prefs[KEY_ACCENT_PRESET]),
+            glassIntensity = GlassIntensity.fromNameOrDefault(prefs[KEY_GLASS_INTENSITY]),
+            cardCornerStyle = CardCornerStyle.fromNameOrDefault(prefs[KEY_CARD_CORNER_STYLE]),
+            motionPreference = MotionPreference.fromNameOrDefault(prefs[KEY_MOTION_PREFERENCE]),
+            startTab = TriackStartTab.fromNameOrDefault(prefs[KEY_START_TAB]),
+            gridColumnCount = (prefs[KEY_GRID_COLUMN_COUNT] ?: 3).coerceIn(2, 4),
+            showDockLabels = prefs[KEY_SHOW_DOCK_LABELS] ?: true,
+            soundEffectsEnabled = prefs[KEY_SOUND_ENABLED] ?: true,
+            soundProfile = SoundProfile.fromNameOrDefault(prefs[KEY_SOUND_PROFILE]),
+            soundVolume = (prefs[KEY_SOUND_VOLUME] ?: 0.65f).coerceIn(0f, 1f),
+            hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             displayName = prefs[KEY_DISPLAY_NAME] ?: "Reader",
             handle = prefs[KEY_HANDLE] ?: "@triack",
             bio = prefs[KEY_BIO] ?: "Tracking cinema, anime, books, and comics.",
@@ -189,6 +268,17 @@ class DataStoreUserPreferencesStore @Inject constructor(
         val KEY_DEFAULT_HOME_CATEGORY = stringPreferencesKey("pref_default_home_category")
         val KEY_LIBRARY_LAYOUT = stringPreferencesKey("pref_library_layout")
         val KEY_THEME_MODE = stringPreferencesKey("pref_theme_mode")
+        val KEY_ACCENT_PRESET = stringPreferencesKey("pref_accent_preset")
+        val KEY_GLASS_INTENSITY = stringPreferencesKey("pref_glass_intensity")
+        val KEY_CARD_CORNER_STYLE = stringPreferencesKey("pref_card_corner_style")
+        val KEY_MOTION_PREFERENCE = stringPreferencesKey("pref_motion_preference")
+        val KEY_START_TAB = stringPreferencesKey("pref_start_tab")
+        val KEY_GRID_COLUMN_COUNT = intPreferencesKey("pref_grid_column_count")
+        val KEY_SHOW_DOCK_LABELS = booleanPreferencesKey("pref_show_dock_labels")
+        val KEY_SOUND_ENABLED = booleanPreferencesKey("pref_sound_enabled")
+        val KEY_SOUND_PROFILE = stringPreferencesKey("pref_sound_profile")
+        val KEY_SOUND_VOLUME = floatPreferencesKey("pref_sound_volume")
+        val KEY_HAPTICS_ENABLED = booleanPreferencesKey("pref_haptics_enabled")
         val KEY_DISPLAY_NAME = stringPreferencesKey("pref_profile_display_name")
         val KEY_HANDLE = stringPreferencesKey("pref_profile_handle")
         val KEY_BIO = stringPreferencesKey("pref_profile_bio")

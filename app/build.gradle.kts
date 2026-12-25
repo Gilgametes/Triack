@@ -16,35 +16,45 @@ android {
         applicationId = "com.triack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "2.1.0"
+        versionCode = 4
+        versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
 
         val localPropsFile = rootProject.file("local.properties")
-        val localGoogleClientId = if (localPropsFile.exists()) {
+        val localPropMap = if (localPropsFile.exists()) {
             localPropsFile.readLines()
-                .firstOrNull { it.trimStart().startsWith("GOOGLE_CLIENT_ID=") }
-                ?.substringAfter("=")
-                ?.trim()
-                .orEmpty()
+                .mapNotNull { line ->
+                    val trimmed = line.trimStart()
+                    if (trimmed.isEmpty() || trimmed.startsWith("#") || !trimmed.contains("=")) {
+                        null
+                    } else {
+                        trimmed.substringBefore("=").trim() to trimmed.substringAfter("=").trim()
+                    }
+                }
+                .toMap()
         } else {
-            ""
+            emptyMap()
         }
-        val resolvedGoogleClientId = (
-            providers.gradleProperty("GOOGLE_CLIENT_ID").orNull
-                ?: System.getenv("GOOGLE_CLIENT_ID")
-                ?: localGoogleClientId
-            ).trim()
-        val escapedGoogleClientId = resolvedGoogleClientId
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$escapedGoogleClientId\"")
 
-        val googleRedirectScheme = if (resolvedGoogleClientId.endsWith(".apps.googleusercontent.com")) {
-            "com.googleusercontent.apps." + resolvedGoogleClientId.removeSuffix(".apps.googleusercontent.com")
+        fun resolveBuildSecret(key: String): String {
+            val raw = (
+                providers.gradleProperty(key).orNull
+                    ?: System.getenv(key)
+                    ?: localPropMap[key].orEmpty()
+                ).trim()
+            return raw.replace("\\", "\\\\").replace("\"", "\\\"")
+        }
+
+        val escapedGoogleClientId = resolveBuildSecret("GOOGLE_CLIENT_ID")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"$escapedGoogleClientId\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"${resolveBuildSecret("TMDB_API_KEY")}\"")
+        buildConfigField("String", "ANILIST_CLIENT_ID", "\"${resolveBuildSecret("ANILIST_CLIENT_ID")}\"")
+
+        val googleRedirectScheme = if (escapedGoogleClientId.endsWith(".apps.googleusercontent.com")) {
+            "com.googleusercontent.apps." + escapedGoogleClientId.removeSuffix(".apps.googleusercontent.com")
         } else {
             "triack-google-oauth"
         }
@@ -152,6 +162,8 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.haze)
+    implementation(libs.haze.materials)
 
     implementation(libs.vico.compose.m3)
     implementation(libs.vico.core)

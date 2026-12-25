@@ -365,6 +365,164 @@ class ViewModelsUnitTest {
             }
         }
 
+    @Test
+    fun `HomeViewModel LoadNextPage appends paginated items without duplicating existing titles`() =
+        runTest(dispatcherRule.dispatcher) {
+            val page1Item = UnifiedSearchResult(
+                id = "anilist_anime_1",
+                externalId = "1",
+                source = MediaSource.ANILIST,
+                mediaType = MediaType.ANIME,
+                title = "Cowboy Bebop",
+            )
+            val page2DupAndNew = persistentListOf(
+                page1Item,
+                UnifiedSearchResult(
+                    id = "anilist_anime_2",
+                    externalId = "2",
+                    source = MediaSource.ANILIST,
+                    mediaType = MediaType.ANIME,
+                    title = "Samurai Champloo",
+                ),
+            )
+            val homeRepo = object : HomeDiscoveryRepository {
+                override suspend fun loadDiscoveryFeed(
+                    category: HomeDiscoveryCategory,
+                    forceRefresh: Boolean,
+                ): HomeFeedBundle = HomeFeedBundle(
+                    category = category,
+                    topTenHero = persistentListOf(page1Item),
+                    popularGrid = persistentListOf(page1Item),
+                    hasMoreCatalog = true,
+                )
+
+                override suspend fun loadCatalogPage(
+                    category: HomeDiscoveryCategory,
+                    page: Int,
+                ): Result<com.triack.app.domain.model.HomeCatalogPage> =
+                    Result.success(
+                        com.triack.app.domain.model.HomeCatalogPage(
+                            items = page2DupAndNew,
+                            page = page,
+                            hasMore = false,
+                        ),
+                    )
+            }
+            val fakeKeyStore = object : SecureKeyStore {
+                override val credentialsFlow: StateFlow<ApiCredentialsSnapshot> =
+                    MutableStateFlow(ApiCredentialsSnapshot(isLoaded = true))
+
+                override suspend fun awaitInitialized() = Unit
+                override suspend fun getCredential(key: VaultKey): String? = null
+                override suspend fun saveCredential(key: VaultKey, value: String) = Unit
+                override suspend fun removeCredential(key: VaultKey) = Unit
+                override suspend fun clearAll() = Unit
+            }
+
+            val vm = HomeViewModel(
+                homeDiscoveryRepository = homeRepo,
+                mediaTrackingRepository = InMemoryTrackingRepository(),
+                userPreferencesStore = InMemoryUserPreferencesStore(),
+                secureKeyStore = fakeKeyStore,
+            )
+
+            advanceUntilIdle()
+            assertEquals(1, vm.uiState.value.popularGrid.size)
+            assertTrue(vm.uiState.value.hasMoreCatalog)
+
+            vm.onIntent(HomeIntent.LoadNextPage)
+            advanceUntilIdle()
+
+            assertEquals(2, vm.uiState.value.catalogPage)
+            assertEquals(2, vm.uiState.value.popularGrid.size)
+            assertEquals("Samurai Champloo", vm.uiState.value.popularGrid.last().title)
+            assertEquals(false, vm.uiState.value.hasMoreCatalog)
+        }
+
+    @Test
+    fun `SearchViewModel LoadNextPage appends paginated category results and deduplicates`() =
+        runTest(dispatcherRule.dispatcher) {
+            val hit1 = UnifiedSearchResult(
+                id = "al_1",
+                externalId = "1",
+                source = MediaSource.ANILIST,
+                mediaType = MediaType.ANIME,
+                title = "Frieren",
+            )
+            val hit2 = UnifiedSearchResult(
+                id = "al_2",
+                externalId = "2",
+                source = MediaSource.ANILIST,
+                mediaType = MediaType.ANIME,
+                title = "Frieren OVA",
+            )
+            val searchRepo = object : UnifiedSearchRepository {
+                override fun searchAllSources(query: String): Flow<UnifiedSearchBundle> = flow {
+                    emit(
+                        UnifiedSearchBundle(
+                            query = query,
+                            sections = persistentListOf(
+                                SourceSearchSection(
+                                    source = MediaSource.ANILIST,
+                                    title = "AniList",
+                                    results = persistentListOf(hit1),
+                                    status = SourceStatusState.READY,
+                                ),
+                            ),
+                        ),
+                    )
+                }
+
+                override suspend fun searchCategoryPage(
+                    query: String,
+                    category: com.triack.app.presentation.search.SearchMediaCategory,
+                    page: Int,
+                ): Result<com.triack.app.domain.repository.SearchPageResult> =
+                    Result.success(
+                        com.triack.app.domain.repository.SearchPageResult(
+                            items = persistentListOf(hit1, hit2),
+                            page = page,
+                            hasMore = false,
+                        ),
+                    )
+
+                override suspend fun importSearchResult(result: UnifiedSearchResult): MediaItem =
+                    result.toMediaItem()
+
+                override suspend fun clearExpiredSearchCache() = Unit
+            }
+            val fakeKeyStore = object : SecureKeyStore {
+                override val credentialsFlow: StateFlow<ApiCredentialsSnapshot> =
+                    MutableStateFlow(ApiCredentialsSnapshot(isLoaded = true))
+
+                override suspend fun awaitInitialized() = Unit
+                override suspend fun getCredential(key: VaultKey): String? = null
+                override suspend fun saveCredential(key: VaultKey, value: String) = Unit
+                override suspend fun removeCredential(key: VaultKey) = Unit
+                override suspend fun clearAll() = Unit
+            }
+
+            val vm = SearchViewModel(
+                searchRepository = searchRepo,
+                mediaTrackingRepository = InMemoryTrackingRepository(),
+                secureKeyStore = fakeKeyStore,
+            )
+
+            vm.onIntent(SearchIntent.QueryChanged("Frieren"))
+            vm.onIntent(SearchIntent.SubmitSearch)
+            advanceUntilIdle()
+            assertEquals(1, vm.uiState.value.visibleResults.size)
+            assertTrue(vm.uiState.value.hasMoreResults)
+
+            vm.onIntent(SearchIntent.LoadNextPage)
+            advanceUntilIdle()
+
+            assertEquals(2, vm.uiState.value.currentPage)
+            assertEquals(2, vm.uiState.value.visibleResults.size)
+            assertEquals("Frieren OVA", vm.uiState.value.visibleResults.last().title)
+            assertEquals(false, vm.uiState.value.hasMoreResults)
+        }
+
     private class InMemoryUserPreferencesStore(
         initial: UserPreferencesSnapshot = UserPreferencesSnapshot(isLoaded = true),
     ) : UserPreferencesStore {

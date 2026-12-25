@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import com.apollographql.apollo.ApolloClient
+import com.triack.app.BuildConfig
 import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.data.remote.anilist.graphql.ViewerIdentityQuery
 import com.triack.app.domain.model.AniListAuthState
@@ -27,7 +28,12 @@ class AniListOAuthManager @Inject constructor(
             handleCallbackUri(callbackUri)
         }
 
-    fun launchCustomTabsAuth(context: Context, clientId: String): Result<Unit> {
+    fun resolveEffectiveClientId(): String {
+        val stored = secureKeyStore.credentialsFlow.value.aniListClientId?.trim().orEmpty()
+        return stored.ifEmpty { BuildConfig.ANILIST_CLIENT_ID.trim() }
+    }
+
+    fun launchCustomTabsAuth(context: Context, clientId: String = resolveEffectiveClientId()): Result<Unit> {
         val cleanClientId = clientId.trim()
         if (cleanClientId.isEmpty()) {
             return Result.failure(IllegalArgumentException("AniList Client ID is required"))
@@ -38,12 +44,13 @@ class AniListOAuthManager @Inject constructor(
             .authority("anilist.co")
             .path("api/v2/oauth/authorize")
             .appendQueryParameter("client_id", cleanClientId)
+            .appendQueryParameter("redirect_uri", AniListDeepLinkBus.REDIRECT_URI)
             .appendQueryParameter("response_type", "token")
             .build()
 
         val colorParams = CustomTabColorSchemeParams.Builder()
-            .setToolbarColor(0xFF070709.toInt())
-            .setNavigationBarColor(0xFF070709.toInt())
+            .setToolbarColor(0xFF0A0A0A.toInt())
+            .setNavigationBarColor(0xFF0A0A0A.toInt())
             .build()
 
         val customTabsIntent = CustomTabsIntent.Builder()

@@ -2,9 +2,14 @@ query DiscoverAniListMedia(
   $type: MediaType!
   $countryOfOrigin: String
   $sort: [MediaSort!]!
+  $page: Int = 1
   $perPage: Int!
 ) {
-  Page(page: 1, perPage: $perPage) {
+  Page(page: $page, perPage: $perPage) {
+    pageInfo {
+      currentPage
+      hasNextPage
+    }
     media(
       type: $type
       countryOfOrigin: $countryOfOrigin

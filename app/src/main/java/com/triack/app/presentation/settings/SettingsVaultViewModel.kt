@@ -6,15 +6,27 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.triack.app.core.coroutines.runSuspendCatching
+import com.triack.app.core.designsystem.audio.SoundProfile
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
+import com.triack.app.core.designsystem.audio.TriackSoundEngine
 import com.triack.app.core.di.IoDispatcher
 import com.triack.app.data.auth.AniListOAuthManager
+import com.triack.app.data.auth.GlobalAuthCallbackCoordinator
+import com.triack.app.data.auth.TmdbAuthState
+import com.triack.app.data.auth.TmdbOAuthManager
+import com.triack.app.data.auth.TmdbWebLoginLaunchResult
 import com.triack.app.data.remote.books.GoogleBooksApiService
 import com.triack.app.data.remote.metron.MetronApiService
 import com.triack.app.data.remote.tmdb.TmdbApiService
 import com.triack.app.domain.model.AniListAuthState
 import com.triack.app.domain.model.HomeDiscoveryCategory
+import com.triack.app.domain.preferences.AccentPreset
 import com.triack.app.domain.preferences.AppThemeMode
+import com.triack.app.domain.preferences.CardCornerStyle
+import com.triack.app.domain.preferences.GlassIntensity
 import com.triack.app.domain.preferences.LibraryLayoutMode
+import com.triack.app.domain.preferences.MotionPreference
+import com.triack.app.domain.preferences.TriackStartTab
 import com.triack.app.domain.preferences.UserPreferencesSnapshot
 import com.triack.app.domain.preferences.UserPreferencesStore
 import com.triack.app.domain.security.ApiCredentialsSnapshot
@@ -53,6 +65,9 @@ sealed interface KeyVerificationState {
 data class SettingsVaultUiState(
     val credentials: ApiCredentialsSnapshot = ApiCredentialsSnapshot(),
     val aniListAuthState: AniListAuthState = AniListAuthState.Disconnected,
+    val tmdbAuthState: TmdbAuthState = TmdbAuthState.Disconnected,
+    val hasEffectiveTmdbKey: Boolean = false,
+    val configuredAniListClientId: String = "",
     val preferences: UserPreferencesSnapshot = UserPreferencesSnapshot(),
     val syncStatus: CloudSyncStatus = CloudSyncStatus.LocalOnly,
     val configuredGoogleClientId: String = "",
@@ -61,8 +76,20 @@ data class SettingsVaultUiState(
 
 sealed interface SettingsVaultIntent {
     data class SetThemeMode(val themeMode: AppThemeMode) : SettingsVaultIntent
+    data class SetAccentPreset(val preset: AccentPreset) : SettingsVaultIntent
+    data class SetGlassIntensity(val intensity: GlassIntensity) : SettingsVaultIntent
+    data class SetCardCornerStyle(val style: CardCornerStyle) : SettingsVaultIntent
+    data class SetMotionPreference(val preference: MotionPreference) : SettingsVaultIntent
+    data class SetStartTab(val startTab: TriackStartTab) : SettingsVaultIntent
     data class SetDefaultHomeCategory(val category: HomeDiscoveryCategory) : SettingsVaultIntent
     data class SetLibraryLayoutMode(val layoutMode: LibraryLayoutMode) : SettingsVaultIntent
+    data class SetGridColumnCount(val columns: Int) : SettingsVaultIntent
+    data class SetShowDockLabels(val show: Boolean) : SettingsVaultIntent
+    data class SetSoundEffectsEnabled(val enabled: Boolean) : SettingsVaultIntent
+    data class SetSoundProfile(val profile: SoundProfile) : SettingsVaultIntent
+    data class SetSoundVolume(val volume: Float) : SettingsVaultIntent
+    data class SetHapticsEnabled(val enabled: Boolean) : SettingsVaultIntent
+    data object ResetCustomizationDefaults : SettingsVaultIntent
 
     data class SaveGoogleClientId(val clientId: String) : SettingsVaultIntent
     data object LaunchGoogleSignIn : SettingsVaultIntent
@@ -74,6 +101,9 @@ sealed interface SettingsVaultIntent {
 
     data class SaveTmdbKey(val key: String) : SettingsVaultIntent
     data class TestTmdbKey(val key: String) : SettingsVaultIntent
+    data object LaunchTmdbWebsiteLogin : SettingsVaultIntent
+    data object DisconnectTmdbSession : SettingsVaultIntent
+
     data class SaveGoogleBooksKey(val key: String) : SettingsVaultIntent
     data class TestGoogleBooksKey(val key: String) : SettingsVaultIntent
     data class SaveMetronCredentials(val username: String, val password: String) : SettingsVaultIntent
@@ -86,6 +116,7 @@ sealed interface SettingsVaultIntent {
 
 sealed interface SettingsVaultEffect {
     data class LaunchAniListCustomTabs(val clientId: String) : SettingsVaultEffect
+    data object LaunchTmdbWebsiteFlow : SettingsVaultEffect
     data object LaunchGoogleSignInFlow : SettingsVaultEffect
     data object LaunchExportJsonDocument : SettingsVaultEffect
     data object LaunchImportJsonDocument : SettingsVaultEffect
@@ -96,11 +127,14 @@ sealed interface SettingsVaultEffect {
 class SettingsVaultViewModel @Inject constructor(
     private val secureKeyStore: SecureKeyStore,
     private val aniListOAuthManager: AniListOAuthManager,
+    private val tmdbOAuthManager: TmdbOAuthManager,
+    private val globalAuthCallbackCoordinator: GlobalAuthCallbackCoordinator,
     private val userPreferencesStore: UserPreferencesStore,
     private val cloudSyncRepository: CloudSyncRepository,
     private val tmdbApiService: TmdbApiService,
     private val metronApiService: MetronApiService,
     private val googleBooksApiService: GoogleBooksApiService,
+    private val soundEngine: TriackSoundEngine,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
@@ -111,6 +145,7 @@ class SettingsVaultViewModel @Inject constructor(
     val effects: SharedFlow<SettingsVaultEffect> = _effects.asSharedFlow()
 
     init {
+        globalAuthCallbackCoordinator.ensureStarted()
         viewModelScope.launch {
             userPreferencesStore.awaitInitialized()
             secureKeyStore.awaitInitialized()
@@ -120,49 +155,61 @@ class SettingsVaultViewModel @Inject constructor(
             secureKeyStore.credentialsFlow,
             userPreferencesStore.preferencesFlow,
             cloudSyncRepository.syncStatusFlow,
-        ) { creds, prefs, sync ->
-            Triple(creds, prefs, sync)
+            globalAuthCallbackCoordinator.aniListState,
+            globalAuthCallbackCoordinator.tmdbState,
+        ) { creds, prefs, sync, coordAniList, coordTmdb ->
+            CombinedVaultSnapshot(creds, prefs, sync, coordAniList, coordTmdb)
         }
-            .onEach { (creds, prefs, sync) ->
-                val resolvedClientId = cloudSyncRepository.resolveConfiguredGoogleClientId()
+            .onEach { (creds, prefs, sync, coordAniList, coordTmdb) ->
+                val resolvedGoogleClientId = cloudSyncRepository.resolveConfiguredGoogleClientId()
+                val resolvedAniListClientId = aniListOAuthManager.resolveEffectiveClientId()
+                val hasEffectiveTmdbKey = tmdbOAuthManager.resolveEffectiveApiKey().isNotEmpty()
+
+                val resolvedAniList = when {
+                    coordAniList is AniListAuthState.Connected && creds.hasAniListToken -> coordAniList
+                    coordAniList is AniListAuthState.Error && !creds.hasAniListToken -> coordAniList
+                    _uiState.value.aniListAuthState is AniListAuthState.Validating -> _uiState.value.aniListAuthState
+                    _uiState.value.aniListAuthState is AniListAuthState.Connected && creds.hasAniListToken ->
+                        _uiState.value.aniListAuthState
+                    creds.hasAniListToken -> AniListAuthState.Connected(viewer = null)
+                    else -> AniListAuthState.Disconnected
+                }
+
+                val resolvedTmdb = when {
+                    coordTmdb is TmdbAuthState.Connected && creds.hasTmdbSession -> coordTmdb
+                    coordTmdb is TmdbAuthState.Error && !creds.hasTmdbSession -> coordTmdb
+                    _uiState.value.tmdbAuthState is TmdbAuthState.Authorizing -> _uiState.value.tmdbAuthState
+                    creds.hasTmdbSession -> TmdbAuthState.Connected(creds.tmdbAccountUsername)
+                    else -> TmdbAuthState.Disconnected
+                }
+
                 _uiState.update { state ->
-                    val resolvedAuth = when {
-                        state.aniListAuthState is AniListAuthState.Validating -> state.aniListAuthState
-                        state.aniListAuthState is AniListAuthState.Connected && creds.hasAniListToken ->
-                            state.aniListAuthState
-                        creds.hasAniListToken -> AniListAuthState.Connected(viewer = null)
-                        else -> AniListAuthState.Disconnected
-                    }
                     state.copy(
                         credentials = creds,
-                        aniListAuthState = resolvedAuth,
+                        aniListAuthState = resolvedAniList,
+                        tmdbAuthState = resolvedTmdb,
+                        hasEffectiveTmdbKey = hasEffectiveTmdbKey,
+                        configuredAniListClientId = resolvedAniListClientId,
                         preferences = prefs,
                         syncStatus = sync,
-                        configuredGoogleClientId = resolvedClientId,
+                        configuredGoogleClientId = resolvedGoogleClientId,
                     )
-                }
-            }
-            .launchIn(viewModelScope)
-
-        aniListOAuthManager.observeAuthCallbacks()
-            .onEach { authState ->
-                _uiState.update { it.copy(aniListAuthState = authState) }
-                when (authState) {
-                    is AniListAuthState.Connected -> {
-                        val user = authState.viewer?.username ?: "member"
-                        _effects.emit(SettingsVaultEffect.ShowMessage("Connected as $user"))
-                    }
-                    is AniListAuthState.Error -> {
-                        _effects.emit(SettingsVaultEffect.ShowMessage(authState.message, isError = true))
-                    }
-                    else -> Unit
                 }
             }
             .launchIn(viewModelScope)
     }
 
+    private data class CombinedVaultSnapshot(
+        val creds: ApiCredentialsSnapshot,
+        val prefs: UserPreferencesSnapshot,
+        val sync: CloudSyncStatus,
+        val aniListState: AniListAuthState,
+        val tmdbState: TmdbAuthState,
+    )
+
     fun launchCustomTabsAuth(context: Context, clientId: String) {
-        aniListOAuthManager.launchCustomTabsAuth(context, clientId)
+        val resolvedId = clientId.trim().ifEmpty { aniListOAuthManager.resolveEffectiveClientId() }
+        aniListOAuthManager.launchCustomTabsAuth(context, resolvedId)
             .onFailure { err ->
                 viewModelScope.launch {
                     _effects.emit(
@@ -173,6 +220,28 @@ class SettingsVaultViewModel @Inject constructor(
                     )
                 }
             }
+    }
+
+    fun launchTmdbWebsiteLogin(context: Context) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(tmdbAuthState = TmdbAuthState.Authorizing) }
+            when (val res = tmdbOAuthManager.launchWebsiteLogin(context)) {
+                is TmdbWebLoginLaunchResult.Launched -> Unit
+                is TmdbWebLoginLaunchResult.MissingApiKey -> {
+                    _uiState.update { it.copy(tmdbAuthState = TmdbAuthState.Disconnected) }
+                    _effects.emit(
+                        SettingsVaultEffect.ShowMessage(
+                            "Add your free TMDB API Key first, then connect your TMDB account in one tap",
+                            isError = true,
+                        ),
+                    )
+                }
+                is TmdbWebLoginLaunchResult.Failed -> {
+                    _uiState.update { it.copy(tmdbAuthState = TmdbAuthState.Error(res.message)) }
+                    _effects.emit(SettingsVaultEffect.ShowMessage(res.message, isError = true))
+                }
+            }
+        }
     }
 
     fun launchGoogleSignIn(context: Context) {
@@ -205,8 +274,10 @@ class SettingsVaultViewModel @Inject constructor(
                     } ?: error("Unable to open destination file")
                 }
             }.onSuccess {
+                soundEngine.play(TriackSoundEffect.COMPLETE)
                 _effects.emit(SettingsVaultEffect.ShowMessage("Backup JSON exported cleanly"))
             }.onFailure { err ->
+                soundEngine.play(TriackSoundEffect.REJECT)
                 _effects.emit(SettingsVaultEffect.ShowMessage(err.message ?: "Export failed", isError = true))
             }
         }
@@ -221,8 +292,10 @@ class SettingsVaultViewModel @Inject constructor(
                 }
                 cloudSyncRepository.importBackupJson(raw).getOrThrow()
             }.onSuccess { count ->
+                soundEngine.play(TriackSoundEffect.COMPLETE)
                 _effects.emit(SettingsVaultEffect.ShowMessage("Merged $count titles from backup JSON"))
             }.onFailure { err ->
+                soundEngine.play(TriackSoundEffect.REJECT)
                 _effects.emit(SettingsVaultEffect.ShowMessage(err.message ?: "Invalid backup JSON", isError = true))
             }
         }
@@ -234,6 +307,26 @@ class SettingsVaultViewModel @Inject constructor(
                 viewModelScope.launch { userPreferencesStore.setThemeMode(intent.themeMode) }
             }
 
+            is SettingsVaultIntent.SetAccentPreset -> {
+                viewModelScope.launch { userPreferencesStore.setAccentPreset(intent.preset) }
+            }
+
+            is SettingsVaultIntent.SetGlassIntensity -> {
+                viewModelScope.launch { userPreferencesStore.setGlassIntensity(intent.intensity) }
+            }
+
+            is SettingsVaultIntent.SetCardCornerStyle -> {
+                viewModelScope.launch { userPreferencesStore.setCardCornerStyle(intent.style) }
+            }
+
+            is SettingsVaultIntent.SetMotionPreference -> {
+                viewModelScope.launch { userPreferencesStore.setMotionPreference(intent.preference) }
+            }
+
+            is SettingsVaultIntent.SetStartTab -> {
+                viewModelScope.launch { userPreferencesStore.setStartTab(intent.startTab) }
+            }
+
             is SettingsVaultIntent.SetDefaultHomeCategory -> {
                 viewModelScope.launch {
                     userPreferencesStore.setDefaultHomeCategory(intent.category)
@@ -243,6 +336,67 @@ class SettingsVaultViewModel @Inject constructor(
 
             is SettingsVaultIntent.SetLibraryLayoutMode -> {
                 viewModelScope.launch { userPreferencesStore.setLibraryLayoutMode(intent.layoutMode) }
+            }
+
+            is SettingsVaultIntent.SetGridColumnCount -> {
+                viewModelScope.launch { userPreferencesStore.setGridColumnCount(intent.columns) }
+            }
+
+            is SettingsVaultIntent.SetShowDockLabels -> {
+                viewModelScope.launch { userPreferencesStore.setShowDockLabels(intent.show) }
+            }
+
+            is SettingsVaultIntent.SetSoundEffectsEnabled -> {
+                viewModelScope.launch {
+                    userPreferencesStore.setSoundEffectsEnabled(intent.enabled)
+                    if (intent.enabled) {
+                        val currentProfile = _uiState.value.preferences.soundProfile
+                        val effectiveProfile = if (currentProfile == SoundProfile.SILENT) {
+                            SoundProfile.CRYSTAL
+                        } else {
+                            currentProfile
+                        }
+                        if (effectiveProfile != currentProfile) {
+                            userPreferencesStore.setSoundProfile(effectiveProfile)
+                        }
+                        soundEngine.preview(
+                            effect = TriackSoundEffect.TOGGLE_ON,
+                            profile = effectiveProfile,
+                            volume = _uiState.value.preferences.soundVolume,
+                        )
+                    }
+                }
+            }
+
+            is SettingsVaultIntent.SetSoundProfile -> {
+                viewModelScope.launch {
+                    userPreferencesStore.setSoundProfile(intent.profile)
+                    val enabled = intent.profile != SoundProfile.SILENT
+                    userPreferencesStore.setSoundEffectsEnabled(enabled)
+                    if (enabled) {
+                        soundEngine.preview(
+                            effect = TriackSoundEffect.COMPLETE,
+                            profile = intent.profile,
+                            volume = _uiState.value.preferences.soundVolume,
+                        )
+                    }
+                }
+            }
+
+            is SettingsVaultIntent.SetSoundVolume -> {
+                viewModelScope.launch { userPreferencesStore.setSoundVolume(intent.volume) }
+            }
+
+            is SettingsVaultIntent.SetHapticsEnabled -> {
+                viewModelScope.launch { userPreferencesStore.setHapticsEnabled(intent.enabled) }
+            }
+
+            is SettingsVaultIntent.ResetCustomizationDefaults -> {
+                viewModelScope.launch {
+                    userPreferencesStore.resetCustomizationDefaults()
+                    soundEngine.preview(TriackSoundEffect.COMPLETE, SoundProfile.CRYSTAL, 0.65f)
+                    _effects.emit(SettingsVaultEffect.ShowMessage("Appearance & tactile settings restored"))
+                }
             }
 
             is SettingsVaultIntent.SaveGoogleClientId -> {
@@ -257,9 +411,11 @@ class SettingsVaultViewModel @Inject constructor(
                 viewModelScope.launch {
                     cloudSyncRepository.syncNow()
                         .onSuccess {
+                            soundEngine.play(TriackSoundEffect.COMPLETE)
                             _effects.emit(SettingsVaultEffect.ShowMessage("Synced cleanly to Google Drive"))
                         }
                         .onFailure { err ->
+                            soundEngine.play(TriackSoundEffect.REJECT)
                             _effects.emit(SettingsVaultEffect.ShowMessage(err.message ?: "Cloud sync failed", isError = true))
                         }
                 }
@@ -288,6 +444,18 @@ class SettingsVaultViewModel @Inject constructor(
                 saveCredential(VaultKey.TMDB_API_KEY, intent.key, "TMDB key saved")
             is SettingsVaultIntent.TestTmdbKey ->
                 handleTestTmdb(intent.key)
+            is SettingsVaultIntent.LaunchTmdbWebsiteLogin -> {
+                viewModelScope.launch { _effects.emit(SettingsVaultEffect.LaunchTmdbWebsiteFlow) }
+            }
+            is SettingsVaultIntent.DisconnectTmdbSession -> {
+                viewModelScope.launch {
+                    tmdbOAuthManager.disconnectSession()
+                    globalAuthCallbackCoordinator.updateTmdbState(TmdbAuthState.Disconnected)
+                    _uiState.update { it.copy(tmdbAuthState = TmdbAuthState.Disconnected) }
+                    _effects.emit(SettingsVaultEffect.ShowMessage("TMDB account disconnected"))
+                }
+            }
+
             is SettingsVaultIntent.SaveGoogleBooksKey ->
                 saveCredential(VaultKey.GOOGLE_BOOKS_API_KEY, intent.key, "Google Books key saved")
             is SettingsVaultIntent.TestGoogleBooksKey ->
@@ -310,6 +478,7 @@ class SettingsVaultViewModel @Inject constructor(
     private fun saveCredential(key: VaultKey, rawValue: String, confirmationMessage: String) {
         viewModelScope.launch {
             secureKeyStore.saveCredential(key, rawValue)
+            soundEngine.play(TriackSoundEffect.COMPLETE)
             _effects.emit(SettingsVaultEffect.ShowMessage(confirmationMessage))
         }
     }
@@ -325,21 +494,26 @@ class SettingsVaultViewModel @Inject constructor(
     }
 
     private fun handleTestTmdb(rawKey: String) {
-        val clean = rawKey.trim()
+        val clean = rawKey.trim().ifEmpty { tmdbOAuthManager.resolveEffectiveApiKey() }
         if (clean.isEmpty()) {
             setKeyVerdict(VaultKey.TMDB_API_KEY, KeyVerificationState.Failed("Enter a TMDB key first"))
+            soundEngine.play(TriackSoundEffect.REJECT)
             return
         }
         viewModelScope.launch {
             setKeyVerdict(VaultKey.TMDB_API_KEY, KeyVerificationState.Testing)
-            secureKeyStore.saveCredential(VaultKey.TMDB_API_KEY, clean)
+            if (rawKey.trim().isNotEmpty()) {
+                secureKeyStore.saveCredential(VaultKey.TMDB_API_KEY, rawKey.trim())
+            }
             runSuspendCatching {
                 withContext(ioDispatcher) {
                     tmdbApiService.getPopularMovies(page = 1)
                 }
             }.onSuccess {
+                soundEngine.play(TriackSoundEffect.COMPLETE)
                 setKeyVerdict(VaultKey.TMDB_API_KEY, KeyVerificationState.Verified("TMDB connection verified"))
             }.onFailure { err ->
+                soundEngine.play(TriackSoundEffect.REJECT)
                 setKeyVerdict(
                     VaultKey.TMDB_API_KEY,
                     KeyVerificationState.Failed(err.message ?: "TMDB verification failed"),
@@ -353,6 +527,7 @@ class SettingsVaultViewModel @Inject constructor(
         val passClean = password.trim()
         if (userClean.isEmpty() || passClean.isEmpty()) {
             setKeyVerdict(VaultKey.METRON_USERNAME, KeyVerificationState.Failed("Enter username and password"))
+            soundEngine.play(TriackSoundEffect.REJECT)
             return
         }
         viewModelScope.launch {
@@ -364,8 +539,10 @@ class SettingsVaultViewModel @Inject constructor(
                     metronApiService.listPopularSeries(page = 1)
                 }
             }.onSuccess {
+                soundEngine.play(TriackSoundEffect.COMPLETE)
                 setKeyVerdict(VaultKey.METRON_USERNAME, KeyVerificationState.Verified("Metron connection verified"))
             }.onFailure { err ->
+                soundEngine.play(TriackSoundEffect.REJECT)
                 setKeyVerdict(
                     VaultKey.METRON_USERNAME,
                     KeyVerificationState.Failed(err.message ?: "Metron verification failed"),
@@ -378,6 +555,7 @@ class SettingsVaultViewModel @Inject constructor(
         val clean = rawKey.trim()
         if (clean.isEmpty()) {
             setKeyVerdict(VaultKey.GOOGLE_BOOKS_API_KEY, KeyVerificationState.Failed("Enter a Google Books key first"))
+            soundEngine.play(TriackSoundEffect.REJECT)
             return
         }
         viewModelScope.launch {
@@ -388,11 +566,13 @@ class SettingsVaultViewModel @Inject constructor(
                     googleBooksApiService.searchVolumes(query = "dune", maxResults = 1)
                 }
             }.onSuccess {
+                soundEngine.play(TriackSoundEffect.COMPLETE)
                 setKeyVerdict(
                     VaultKey.GOOGLE_BOOKS_API_KEY,
                     KeyVerificationState.Verified("Google Books connection verified"),
                 )
             }.onFailure { err ->
+                soundEngine.play(TriackSoundEffect.REJECT)
                 setKeyVerdict(
                     VaultKey.GOOGLE_BOOKS_API_KEY,
                     KeyVerificationState.Failed(err.message ?: "Google Books check failed"),
@@ -405,22 +585,26 @@ class SettingsVaultViewModel @Inject constructor(
         viewModelScope.launch {
             secureKeyStore.saveCredential(VaultKey.METRON_USERNAME, username)
             secureKeyStore.saveCredential(VaultKey.METRON_PASSWORD, password)
+            soundEngine.play(TriackSoundEffect.COMPLETE)
             _effects.emit(SettingsVaultEffect.ShowMessage("Metron credentials saved"))
         }
     }
 
     private fun handleLaunchAniListOAuth(clientId: String) {
-        val clean = clientId.trim()
-        if (clean.isEmpty()) {
+        val resolved = clientId.trim().ifEmpty { aniListOAuthManager.resolveEffectiveClientId() }
+        if (resolved.isEmpty()) {
             viewModelScope.launch {
+                soundEngine.play(TriackSoundEffect.REJECT)
                 _effects.emit(SettingsVaultEffect.ShowMessage("Enter your AniList Client ID first", isError = true))
             }
             return
         }
         viewModelScope.launch {
-            secureKeyStore.saveCredential(VaultKey.ANILIST_CLIENT_ID, clean)
+            if (clientId.trim().isNotEmpty()) {
+                secureKeyStore.saveCredential(VaultKey.ANILIST_CLIENT_ID, clientId.trim())
+            }
             _uiState.update { it.copy(aniListAuthState = AniListAuthState.Validating) }
-            _effects.emit(SettingsVaultEffect.LaunchAniListCustomTabs(clean))
+            _effects.emit(SettingsVaultEffect.LaunchAniListCustomTabs(resolved))
         }
     }
 
@@ -429,15 +613,20 @@ class SettingsVaultViewModel @Inject constructor(
             _uiState.update { it.copy(aniListAuthState = AniListAuthState.Validating) }
             val resultState = aniListOAuthManager.validateAndPersistToken(token)
             _uiState.update { it.copy(aniListAuthState = resultState) }
+            globalAuthCallbackCoordinator.updateAniListState(resultState)
             when (resultState) {
-                is AniListAuthState.Connected ->
+                is AniListAuthState.Connected -> {
+                    soundEngine.play(TriackSoundEffect.COMPLETE)
                     _effects.emit(
                         SettingsVaultEffect.ShowMessage(
                             "AniList linked as ${resultState.viewer?.username ?: "member"}",
                         ),
                     )
-                is AniListAuthState.Error ->
+                }
+                is AniListAuthState.Error -> {
+                    soundEngine.play(TriackSoundEffect.REJECT)
                     _effects.emit(SettingsVaultEffect.ShowMessage(resultState.message, isError = true))
+                }
                 else -> Unit
             }
         }
@@ -446,6 +635,7 @@ class SettingsVaultViewModel @Inject constructor(
     private fun handleDisconnectAniList() {
         viewModelScope.launch {
             secureKeyStore.removeCredential(VaultKey.ANILIST_ACCESS_TOKEN)
+            globalAuthCallbackCoordinator.updateAniListState(AniListAuthState.Disconnected)
             _uiState.update { it.copy(aniListAuthState = AniListAuthState.Disconnected) }
             _effects.emit(SettingsVaultEffect.ShowMessage("AniList session removed"))
         }
@@ -454,9 +644,12 @@ class SettingsVaultViewModel @Inject constructor(
     private fun handleClearVault() {
         viewModelScope.launch {
             secureKeyStore.clearAll()
+            globalAuthCallbackCoordinator.updateAniListState(AniListAuthState.Disconnected)
+            globalAuthCallbackCoordinator.updateTmdbState(TmdbAuthState.Disconnected)
             _uiState.update {
                 it.copy(
                     aniListAuthState = AniListAuthState.Disconnected,
+                    tmdbAuthState = TmdbAuthState.Disconnected,
                     keyTestVerdicts = persistentMapOf(),
                 )
             }

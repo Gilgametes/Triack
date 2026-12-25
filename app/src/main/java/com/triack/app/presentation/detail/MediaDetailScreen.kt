@@ -70,6 +70,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -111,22 +112,28 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.AmbientPosterGlow
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
 import com.triack.app.core.designsystem.components.FrostedGlassCard
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.PosterPaletteExtractor
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
+import com.triack.app.core.designsystem.theme.LocalTriackHazeState
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
+import com.triack.app.core.designsystem.theme.TriackThemeTokens
 import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.formatTabularText
 import com.triack.app.core.designsystem.theme.tabular
@@ -140,6 +147,8 @@ import com.triack.app.domain.model.TrackingState
 import com.triack.app.presentation.detail.components.PrecisionStepperSheet
 import com.triack.app.presentation.detail.components.SwipeToMarkPill
 import com.triack.app.presentation.detail.components.adaptiveMediaTrackerSection
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,6 +163,7 @@ fun MediaDetailRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -166,11 +176,13 @@ fun MediaDetailRoute(
                     )
                     if (result == SnackbarResult.ActionPerformed) {
                         haptics.tick()
+                        sound.play(TriackSoundEffect.CLICK)
                         viewModel.onIntent(MediaDetailIntent.UndoLastAction)
                     }
                 }
 
                 is MediaDetailEffect.ShowRemovedUndoSnackbar -> {
+                    sound.play(TriackSoundEffect.REJECT)
                     val result = snackbarHostState.showSnackbar(
                         message = "Removed ${effect.title}",
                         actionLabel = "Undo",
@@ -178,6 +190,7 @@ fun MediaDetailRoute(
                     )
                     if (result == SnackbarResult.ActionPerformed) {
                         haptics.confirm()
+                        sound.play(TriackSoundEffect.COMPLETE)
                         viewModel.onIntent(MediaDetailIntent.UndoRemoveFromLibrary)
                     }
                 }
@@ -188,10 +201,12 @@ fun MediaDetailRoute(
 
                 is MediaDetailEffect.TriggerCompletionHaptic -> {
                     haptics.confirm()
+                    sound.play(TriackSoundEffect.COMPLETE)
                 }
 
                 is MediaDetailEffect.ShowError -> {
                     haptics.reject()
+                    sound.play(TriackSoundEffect.REJECT)
                     snackbarHostState.showSnackbar(effect.message)
                 }
             }
@@ -215,6 +230,9 @@ fun MediaDetailScreen(
     onIntent: (MediaDetailIntent) -> Unit,
 ) {
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
+    val themePalette = TriackThemeTokens.palette
+    val themeShapes = TriackThemeTokens.shapes
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -290,9 +308,11 @@ fun MediaDetailScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 14.dp)
                         .fillMaxWidth()
-                        .clip(TriackShapes.ControlShape)
-                        .background(Color(0xEB18181E))
-                        .hairlineBorder(shape = TriackShapes.ControlShape, color = Color.White.copy(alpha = 0.14f))
+                        .triackLiquidGlass(
+                            shape = themeShapes.cardShape,
+                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                            accentTint = Color(0xD814141A),
+                        )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -325,7 +345,7 @@ fun MediaDetailScreen(
                             Text(
                                 text = label,
                                 style = TriackTypography.ChipLabel,
-                                color = TriackColors.SignatureVolt,
+                                color = themePalette.accent,
                             )
                         }
                     }
@@ -340,6 +360,7 @@ fun MediaDetailScreen(
                 .onPreviewKeyEvent { keyEvent ->
                     if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Escape) {
                         haptics.tick()
+                        sound.play(TriackSoundEffect.CLICK)
                         onNavigateBack()
                         true
                     } else {
@@ -371,7 +392,7 @@ fun MediaDetailScreen(
                     ) {
                         FrostedGlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            cornerRadius = TriackShapes.HeroCorner,
+                            cornerRadius = themeShapes.heroCorner,
                             containerColor = Color(0xCC16161C),
                             borderColor = Color.White.copy(alpha = 0.14f),
                         ) {
@@ -401,9 +422,10 @@ fun MediaDetailScreen(
                                             .weight(1f)
                                             .defaultMinSize(minHeight = 48.dp)
                                             .clip(TriackShapes.PillShape)
-                                            .background(TriackColors.SignatureVolt)
+                                            .background(themePalette.accent)
                                             .clickable(role = Role.Button) {
                                                 haptics.confirm()
+                                                sound.play(TriackSoundEffect.COMPLETE)
                                                 onIntent(MediaDetailIntent.UndoRemoveFromLibrary)
                                             },
                                         contentAlignment = Alignment.Center,
@@ -411,7 +433,7 @@ fun MediaDetailScreen(
                                         Text(
                                             text = "Restore Title",
                                             style = TriackTypography.ButtonLabel,
-                                            color = Color(0xFF0A0A0A),
+                                            color = themePalette.onAccent,
                                         )
                                     }
                                     Box(
@@ -475,7 +497,7 @@ fun MediaDetailScreen(
                     val accent = if (hasArtwork && uiState.ambientPalette.dominant != TriackColors.ChampagneAmber) {
                         uiState.ambientPalette.dominant
                     } else {
-                        TriackColors.SignatureVolt
+                        themePalette.accent
                     }
                     val atmosphereModel = media.posterUrl ?: media.backdropUrl
                     val showPinnedHeader by remember {
@@ -488,68 +510,76 @@ fun MediaDetailScreen(
                         animationSpec = if (reducedMotion) snap() else TriackMotion.smoothSettleSpring(),
                         label = "detailPinnedHeaderAlpha",
                     )
+                    val detailHazeState = rememberHazeState()
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(dismissNestedScroll)
-                            .graphicsLayer {
-                                if (!reducedMotion && dismissDragY.value > 0f) {
-                                    translationY = dismissDragY.value
-                                    val dragFraction = (dismissDragY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
-                                    val s = 1f - (dragFraction * 0.05f)
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                            }
-                            .clip(
-                                RoundedCornerShape(
-                                    if (reducedMotion || dismissDragY.value <= 0.5f) {
-                                        0.dp
-                                    } else {
-                                        ((dismissDragY.value / dismissThresholdPx) * 28f).coerceIn(0f, 28f).dp
-                                    },
-                                ),
-                            ),
-                    ) {
-                        // Full-screen blurred cover atmosphere ONLY on Title Detail
-                        if (!atmosphereModel.isNullOrBlank()) {
-                            AsyncImage(
-                                model = ImageRequest.Builder(context)
-                                    .data(atmosphereModel)
-                                    .build(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .blur(44.dp),
-                            )
-                        }
-                        AmbientPosterGlow(
-                            palette = uiState.ambientPalette,
-                            modifier = Modifier.fillMaxSize(),
-                            intensity = 0.28f,
-                        )
+                    CompositionLocalProvider(LocalTriackHazeState provides detailHazeState) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color(0xB30A0A0E),
-                                        0.45f to Color(0xCC0A0A0E),
-                                        1f to Color(0xEB07070A),
+                                .nestedScroll(dismissNestedScroll)
+                                .graphicsLayer {
+                                    if (!reducedMotion && dismissDragY.value > 0f) {
+                                        translationY = dismissDragY.value
+                                        val dragFraction = (dismissDragY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
+                                        val s = 1f - (dragFraction * 0.05f)
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                }
+                                .clip(
+                                    RoundedCornerShape(
+                                        if (reducedMotion || dismissDragY.value <= 0.5f) {
+                                            0.dp
+                                        } else {
+                                            ((dismissDragY.value / dismissThresholdPx) * 28f).coerceIn(0f, 28f).dp
+                                        },
                                     ),
                                 ),
-                        )
-
-                        val heroBackdropModel = media.backdropUrl ?: media.posterUrl
-                        var synopsisExpanded by rememberSaveable(media.id) { mutableStateOf(false) }
-
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 110.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFF0A0A0C))
+                                    .hazeSource(state = detailHazeState),
+                            ) {
+                                // Full-screen blurred cover atmosphere ONLY on Title Detail
+                                if (!atmosphereModel.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(atmosphereModel)
+                                            .build(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .blur(44.dp),
+                                    )
+                                }
+                                AmbientPosterGlow(
+                                    palette = uiState.ambientPalette,
+                                    modifier = Modifier.fillMaxSize(),
+                                    intensity = 0.28f,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color(0xB30A0A0E),
+                                                0.45f to Color(0xCC0A0A0E),
+                                                1f to Color(0xEB07070A),
+                                            ),
+                                        ),
+                                )
+
+                                val heroBackdropModel = media.backdropUrl ?: media.posterUrl
+                                var synopsisExpanded by rememberSaveable(media.id) { mutableStateOf(false) }
+
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 110.dp),
+                                ) {
                             item(key = "hero_stage", contentType = "hero_stage") {
                                 Box(modifier = Modifier.fillMaxWidth()) {
                                     Box(
@@ -756,350 +786,393 @@ fun MediaDetailScreen(
                                             }
                                         }
 
-                                        // Must twin split action pills
-                                        val isMovieType = media.mediaType == MediaType.MOVIE
-                                        val isMovieWatched = bundle.status.state == TrackingState.COMPLETED
-                                        val isUnitDone = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 2.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            val primaryInteraction = remember { MutableInteractionSource() }
-                                            Row(
-                                                modifier = Modifier
-                                                    .weight(1.18f)
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .triackPressScale(primaryInteraction)
-                                                    .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
-                                                    .clip(TriackShapes.PillShape)
-                                                    .background(
-                                                        if (isMovieType && isMovieWatched) TriackColors.SignatureVolt else Color.White,
-                                                    )
-                                                    .clickable(
-                                                        interactionSource = primaryInteraction,
-                                                        indication = LocalIndication.current,
-                                                        role = Role.Button,
-                                                    ) {
-                                                        haptics.confirm()
-                                                        when {
-                                                            isMovieType -> onIntent(
-                                                                MediaDetailIntent.UpdateMovieWatched(
-                                                                    watched = !isMovieWatched,
-                                                                    watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
-                                                                    rewatchCount = bundle.status.rewatchCount,
-                                                                ),
-                                                            )
-                                                            isUnitDone -> onIntent(MediaDetailIntent.StartRewatch)
-                                                            else -> onIntent(MediaDetailIntent.SwipeMarkNext)
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = when {
-                                                        isMovieType && isMovieWatched -> Icons.Rounded.Check
-                                                        isUnitDone -> Icons.Rounded.Replay
-                                                        else -> Icons.Rounded.Add
-                                                    },
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF0A0A0A),
-                                                    modifier = Modifier.size(17.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = when {
-                                                        isMovieType && isMovieWatched -> "Watched"
-                                                        isMovieType -> "Mark Watched"
-                                                        isUnitDone -> "Log Again"
-                                                        else -> "Log ${bundle.activeUnitSingular} ${bundle.nextUnitNumber}"
-                                                    },
-                                                    style = TriackTypography.ButtonLabel,
-                                                    color = Color(0xFF0A0A0A),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
+                                         // Must twin split action pills
+                                         val isMovieType = media.mediaType == MediaType.MOVIE
+                                         val isMovieWatched = bundle.status.state == TrackingState.COMPLETED
+                                         val isUnitDone = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit
+                                         Row(
+                                             modifier = Modifier
+                                                 .fillMaxWidth()
+                                                 .padding(top = 2.dp),
+                                             horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                         ) {
+                                             val primaryInteraction = remember { MutableInteractionSource() }
+                                             Row(
+                                                 modifier = Modifier
+                                                     .weight(1.18f)
+                                                     .defaultMinSize(minHeight = 48.dp)
+                                                     .triackPressScale(primaryInteraction)
+                                                     .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
+                                                     .triackLiquidGlass(
+                                                         shape = TriackShapes.PillShape,
+                                                         variant = LiquidGlassVariant.ACTION_PILL,
+                                                         accentTint = if (isMovieType && isMovieWatched) themePalette.accent else Color(0xF5FFFFFF),
+                                                         elevation = 8.dp,
+                                                     )
+                                                     .clickable(
+                                                         interactionSource = primaryInteraction,
+                                                         indication = LocalIndication.current,
+                                                         role = Role.Button,
+                                                     ) {
+                                                         haptics.confirm()
+                                                         sound.play(TriackSoundEffect.COMPLETE)
+                                                         when {
+                                                             isMovieType -> onIntent(
+                                                                 MediaDetailIntent.UpdateMovieWatched(
+                                                                     watched = !isMovieWatched,
+                                                                     watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
+                                                                     rewatchCount = bundle.status.rewatchCount,
+                                                                 ),
+                                                             )
+                                                             isUnitDone -> onIntent(MediaDetailIntent.StartRewatch)
+                                                             else -> onIntent(MediaDetailIntent.SwipeMarkNext)
+                                                         }
+                                                     }
+                                                     .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                 horizontalArrangement = Arrangement.Center,
+                                                 verticalAlignment = Alignment.CenterVertically,
+                                             ) {
+                                                 val primaryContentTint = if (isMovieType && isMovieWatched) {
+                                                     themePalette.onAccent
+                                                 } else {
+                                                     Color(0xFF0A0A0A)
+                                                 }
+                                                 Icon(
+                                                     imageVector = when {
+                                                         isMovieType && isMovieWatched -> Icons.Rounded.Check
+                                                         isUnitDone -> Icons.Rounded.Replay
+                                                         else -> Icons.Rounded.Add
+                                                     },
+                                                     contentDescription = null,
+                                                     tint = primaryContentTint,
+                                                     modifier = Modifier.size(17.dp),
+                                                 )
+                                                 Spacer(modifier = Modifier.width(6.dp))
+                                                 Text(
+                                                     text = when {
+                                                         isMovieType && isMovieWatched -> "Watched"
+                                                         isMovieType -> "Mark Watched"
+                                                         isUnitDone -> "Log Again"
+                                                         else -> "Log ${bundle.activeUnitSingular} ${bundle.nextUnitNumber}"
+                                                     },
+                                                     style = TriackTypography.ButtonLabel,
+                                                     color = primaryContentTint,
+                                                     maxLines = 1,
+                                                     overflow = TextOverflow.Ellipsis,
+                                                 )
+                                             }
 
-                                            val secondaryInteraction = remember { MutableInteractionSource() }
-                                            Row(
-                                                modifier = Modifier
-                                                    .weight(0.82f)
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .triackPressScale(secondaryInteraction)
-                                                    .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
-                                                    .clip(TriackShapes.PillShape)
-                                                    .background(Color.White.copy(alpha = 0.12f))
-                                                    .hairlineBorder(
-                                                        shape = TriackShapes.PillShape,
-                                                        color = Color.White.copy(alpha = 0.18f),
-                                                    )
-                                                    .clickable(
-                                                        interactionSource = secondaryInteraction,
-                                                        indication = LocalIndication.current,
-                                                        role = Role.Button,
-                                                    ) {
-                                                        haptics.tick()
-                                                        if (isMovieType) {
-                                                            onIntent(MediaDetailIntent.OpenEditDetailsSheet)
-                                                        } else {
-                                                            onIntent(MediaDetailIntent.OpenPrecisionStepper)
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                                horizontalArrangement = Arrangement.Center,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isMovieType) Icons.Rounded.Edit else Icons.Rounded.Tune,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (isMovieType) "Edit Title" else "Adjust Step",
-                                                    style = TriackTypography.ChipLabel,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
+                                             val secondaryInteraction = remember { MutableInteractionSource() }
+                                             Row(
+                                                 modifier = Modifier
+                                                     .weight(0.82f)
+                                                     .defaultMinSize(minHeight = 48.dp)
+                                                     .triackPressScale(secondaryInteraction)
+                                                     .triackFocusRing(shape = TriackShapes.PillShape, ringColor = accent)
+                                                     .triackLiquidGlass(
+                                                         shape = TriackShapes.PillShape,
+                                                         variant = LiquidGlassVariant.ACTION_PILL,
+                                                         accentTint = Color(0x88141418),
+                                                         elevation = 4.dp,
+                                                     )
+                                                     .clickable(
+                                                         interactionSource = secondaryInteraction,
+                                                         indication = LocalIndication.current,
+                                                         role = Role.Button,
+                                                     ) {
+                                                         haptics.tick()
+                                                         sound.play(TriackSoundEffect.SHEET_OPEN)
+                                                         if (isMovieType) {
+                                                             onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                                                         } else {
+                                                             onIntent(MediaDetailIntent.OpenPrecisionStepper)
+                                                         }
+                                                     }
+                                                     .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                 horizontalArrangement = Arrangement.Center,
+                                                 verticalAlignment = Alignment.CenterVertically,
+                                             ) {
+                                                 Icon(
+                                                     imageVector = if (isMovieType) Icons.Rounded.Edit else Icons.Rounded.Tune,
+                                                     contentDescription = null,
+                                                     tint = Color.White,
+                                                     modifier = Modifier.size(16.dp),
+                                                 )
+                                                 Spacer(modifier = Modifier.width(6.dp))
+                                                 Text(
+                                                     text = if (isMovieType) "Edit Title" else "Adjust Step",
+                                                     style = TriackTypography.ChipLabel,
+                                                     color = Color.White,
+                                                     maxLines = 1,
+                                                 )
+                                             }
+                                         }
 
-                                        // Compact 4-metric telemetry strip
-                                        val loggedMinutes = bundle.recentLogs.sumOf { it.runtimeMinutesSnapshot }
-                                            .takeIf { it > 0 }
-                                            ?: (bundle.status.currentUnit * media.unitRuntimeMinutes)
-                                        val loggedRuntimeText = MediaNormalizer.formatRuntime(loggedMinutes).ifEmpty { "0m" }
-                                        val countMetric = if (isMovieType) {
-                                            if (isMovieWatched) "${bundle.status.rewatchCount + 1}×" else "0×"
-                                        } else {
-                                            "${bundle.status.currentUnit}/${bundle.effectiveTotalUnits ?: "—"}"
-                                        }
-                                        val progressMetric = if (isMovieType) {
-                                            if (isMovieWatched) "100%" else "0%"
-                                        } else {
-                                            "${(bundle.progressFraction * 100f).toInt()}%"
-                                        }
-                                        val scoreMetric = ratingValue?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
+                                         // Compact 4-metric telemetry strip
+                                         val loggedMinutes = bundle.recentLogs.sumOf { it.runtimeMinutesSnapshot }
+                                             .takeIf { it > 0 }
+                                             ?: (bundle.status.currentUnit * media.unitRuntimeMinutes)
+                                         val loggedRuntimeText = MediaNormalizer.formatRuntime(loggedMinutes).ifEmpty { "0m" }
+                                         val countMetric = if (isMovieType) {
+                                             if (isMovieWatched) "${bundle.status.rewatchCount + 1}×" else "0×"
+                                         } else {
+                                             "${bundle.status.currentUnit}/${bundle.effectiveTotalUnits ?: "—"}"
+                                         }
+                                         val progressMetric = if (isMovieType) {
+                                             if (isMovieWatched) "100%" else "0%"
+                                         } else {
+                                             "${(bundle.progressFraction * 100f).toInt()}%"
+                                         }
+                                         val scoreMetric = ratingValue?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
 
-                                        FrostedGlassCard(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            cornerRadius = TriackShapes.HeroCorner,
-                                            containerColor = Color(0x9E141418),
-                                            borderColor = Color.White.copy(alpha = 0.12f),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(vertical = 12.dp, horizontal = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                HeroTelemetryCell(
-                                                    label = "Progress",
-                                                    value = progressMetric,
-                                                    valueColor = accent,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                HeroTelemetryDivider()
-                                                HeroTelemetryCell(
-                                                    label = if (isMovieType) "Watches" else bundle.activeUnitPlural,
-                                                    value = countMetric,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                HeroTelemetryDivider()
-                                                HeroTelemetryCell(
-                                                    label = "Score",
-                                                    value = scoreMetric,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                HeroTelemetryDivider()
-                                                HeroTelemetryCell(
-                                                    label = "Time",
-                                                    value = loggedRuntimeText,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                                         FrostedGlassCard(
+                                             modifier = Modifier.fillMaxWidth(),
+                                             cornerRadius = themeShapes.heroCorner,
+                                             containerColor = Color(0x9E141418),
+                                             borderColor = Color.White.copy(alpha = 0.12f),
+                                         ) {
+                                             Row(
+                                                 modifier = Modifier
+                                                     .fillMaxWidth()
+                                                     .padding(vertical = 12.dp, horizontal = 8.dp),
+                                                 verticalAlignment = Alignment.CenterVertically,
+                                             ) {
+                                                 HeroTelemetryCell(
+                                                     label = "Progress",
+                                                     value = progressMetric,
+                                                     valueColor = accent,
+                                                     modifier = Modifier.weight(1f),
+                                                 )
+                                                 HeroTelemetryDivider()
+                                                 HeroTelemetryCell(
+                                                     label = if (isMovieType) "Watches" else bundle.activeUnitPlural,
+                                                     value = countMetric,
+                                                     modifier = Modifier.weight(1f),
+                                                 )
+                                                 HeroTelemetryDivider()
+                                                 HeroTelemetryCell(
+                                                     label = "Score",
+                                                     value = scoreMetric,
+                                                     modifier = Modifier.weight(1f),
+                                                 )
+                                                 HeroTelemetryDivider()
+                                                 HeroTelemetryCell(
+                                                     label = "Time",
+                                                     value = loggedRuntimeText,
+                                                     modifier = Modifier.weight(1f),
+                                                 )
+                                             }
+                                         }
+                                     }
+                                 }
+                             }
 
-                        item(key = "progress_telemetry_card", contentType = "progress_telemetry") {
-                            FrostedGlassCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                cornerRadius = TriackShapes.HeroCorner,
-                                containerColor = Color(0xB8141418),
-                                borderColor = Color.White.copy(alpha = 0.12f),
-                            ) {
-                                if (media.mediaType == MediaType.MOVIE) {
-                                    MovieTrackingSection(
-                                        bundle = bundle,
-                                        onToggleWatched = { watched ->
-                                            haptics.confirm()
-                                            onIntent(
-                                                MediaDetailIntent.UpdateMovieWatched(
-                                                    watched = watched,
-                                                    watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
-                                                    rewatchCount = bundle.status.rewatchCount,
-                                                ),
-                                            )
-                                        },
-                                        onOpenDatePicker = { showDatePicker = true },
-                                        onChangeRewatchCount = { nextRewatches ->
-                                            haptics.tick()
-                                            onIntent(
-                                                MediaDetailIntent.UpdateMovieWatched(
-                                                    watched = true,
-                                                    watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
-                                                    rewatchCount = nextRewatches,
-                                                ),
-                                            )
-                                        },
-                                    )
-                                } else {
-                                    UnitProgressTrackingSection(
-                                        bundle = bundle,
-                                        onIntent = onIntent,
-                                    )
-                                }
-                            }
+                         item(key = "progress_telemetry_card", contentType = "progress_telemetry") {
+                             FrostedGlassCard(
+                                 modifier = Modifier
+                                     .fillMaxWidth()
+                                     .padding(horizontal = 20.dp, vertical = 10.dp),
+                                 cornerRadius = themeShapes.heroCorner,
+                                 containerColor = Color(0xB8141418),
+                                 borderColor = Color.White.copy(alpha = 0.12f),
+                             ) {
+                                 if (media.mediaType == MediaType.MOVIE) {
+                                     MovieTrackingSection(
+                                         bundle = bundle,
+                                         onToggleWatched = { watched ->
+                                             haptics.confirm()
+                                             sound.play(if (watched) TriackSoundEffect.COMPLETE else TriackSoundEffect.TOGGLE_OFF)
+                                             onIntent(
+                                                 MediaDetailIntent.UpdateMovieWatched(
+                                                     watched = watched,
+                                                     watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
+                                                     rewatchCount = bundle.status.rewatchCount,
+                                                 ),
+                                             )
+                                         },
+                                         onOpenDatePicker = {
+                                             sound.play(TriackSoundEffect.SHEET_OPEN)
+                                             showDatePicker = true
+                                         },
+                                         onChangeRewatchCount = { nextRewatches ->
+                                             haptics.tick()
+                                             sound.play(TriackSoundEffect.STEP)
+                                             onIntent(
+                                                 MediaDetailIntent.UpdateMovieWatched(
+                                                     watched = true,
+                                                     watchedAtEpochMillis = bundle.status.completedAtEpochMillis,
+                                                     rewatchCount = nextRewatches,
+                                                 ),
+                                             )
+                                         },
+                                     )
+                                 } else {
+                                     UnitProgressTrackingSection(
+                                         bundle = bundle,
+                                         onIntent = onIntent,
+                                     )
+                                 }
+                             }
+                         }
+
+                         if (media.synopsis.isNotBlank() || media.genres.isNotEmpty()) {
+                             item(key = "synopsis_and_genres", contentType = "synopsis") {
+                                 Column(
+                                     modifier = Modifier
+                                         .fillMaxWidth()
+                                         .padding(horizontal = 20.dp, vertical = 10.dp),
+                                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                                 ) {
+                                     if (media.synopsis.isNotBlank()) {
+                                         val isTruncatable = media.synopsis.length > 180
+                                         Column(
+                                             modifier = Modifier.let {
+                                                 if (reducedMotion) it else it.animateContentSize(TriackMotion.smoothSettleSpring())
+                                             },
+                                             verticalArrangement = Arrangement.spacedBy(6.dp),
+                                         ) {
+                                             Text(
+                                                 text = media.synopsis,
+                                                 style = TriackTypography.Body,
+                                                 color = Color.White.copy(alpha = 0.86f),
+                                                 maxLines = if (synopsisExpanded) Int.MAX_VALUE else 4,
+                                                 overflow = TextOverflow.Ellipsis,
+                                             )
+                                             if (isTruncatable) {
+                                                 val expandInteraction = remember { MutableInteractionSource() }
+                                                 Text(
+                                                     text = if (synopsisExpanded) "Show less" else "Read more",
+                                                     style = TriackTypography.NumericMeta,
+                                                     color = themePalette.accent,
+                                                     modifier = Modifier
+                                                         .clip(TriackShapes.ChipShape)
+                                                         .clickable(
+                                                             interactionSource = expandInteraction,
+                                                             indication = LocalIndication.current,
+                                                             role = Role.Button,
+                                                         ) {
+                                                             haptics.tick()
+                                                             sound.play(TriackSoundEffect.CLICK)
+                                                             synopsisExpanded = !synopsisExpanded
+                                                         }
+                                                         .padding(vertical = 4.dp),
+                                                 )
+                                             }
+                                         }
+                                     }
+
+                                     if (media.genres.isNotEmpty()) {
+                                         FlowRow(
+                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                             verticalArrangement = Arrangement.spacedBy(8.dp),
+                                         ) {
+                                             media.genres.forEach { genre ->
+                                                 Box(
+                                                     modifier = Modifier
+                                                         .clip(TriackShapes.ChipShape)
+                                                         .background(Color.White.copy(alpha = 0.08f))
+                                                         .hairlineBorder(
+                                                             shape = TriackShapes.ChipShape,
+                                                             color = Color.White.copy(alpha = 0.12f),
+                                                         )
+                                                         .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                 ) {
+                                                     Text(
+                                                         text = genre,
+                                                         style = TriackTypography.NumericMeta,
+                                                         color = Color.White.copy(alpha = 0.82f),
+                                                     )
+                                                 }
+                                             }
+                                         }
+                                     }
+                                 }
+                             }
+                         }
+
+                         adaptiveMediaTrackerSection(
+                             bundle = bundle,
+                             seasons = uiState.seasons,
+                             loggedUnitsSet = uiState.loggedUnitsSet,
+                             chapterAnchorUnit = uiState.chapterAnchorUnit,
+                             markUpToModeEnabled = uiState.markUpToModeEnabled,
+                             accentColor = accent,
+                             haptics = haptics,
+                             onToggleSeason = { season ->
+                                 sound.play(TriackSoundEffect.CLICK)
+                                 onIntent(MediaDetailIntent.ToggleSeasonAccordion(season))
+                             },
+                             onToggleMarkUpToMode = {
+                                 sound.play(TriackSoundEffect.TAB_TICK)
+                                 onIntent(MediaDetailIntent.ToggleMarkUpToMode)
+                             },
+                             onMarkEpisode = { unit, season ->
+                                 sound.play(TriackSoundEffect.STEP)
+                                 onIntent(MediaDetailIntent.MarkSingleEpisode(unit, season))
+                             },
+                             onMarkEpisodesUpTo = { unit, season ->
+                                 sound.play(TriackSoundEffect.COMPLETE)
+                                 onIntent(MediaDetailIntent.MarkEpisodesUpTo(unit, season))
+                             },
+                             onSelectChapterCell = { chapter ->
+                                 sound.play(TriackSoundEffect.STEP)
+                                 onIntent(MediaDetailIntent.SelectChapterCell(chapter))
+                             },
+                             onClearAnchor = {
+                                 sound.play(TriackSoundEffect.CLICK)
+                                 onIntent(MediaDetailIntent.ClearChapterAnchor)
+                             },
+                             onEditEpisodeCount = {
+                                 sound.play(TriackSoundEffect.SHEET_OPEN)
+                                 onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                             },
+                             reducedMotion = reducedMotion,
+                         )
+
+                         item(key = "management_panel", contentType = "management_panel") {
+                             DetailManagementSection(
+                                 bundle = bundle,
+                                 onUpdateState = { state ->
+                                     sound.play(TriackSoundEffect.TAB_TICK)
+                                     onIntent(MediaDetailIntent.UpdateState(state))
+                                 },
+                                 onUpdateRating = { rating ->
+                                     sound.play(TriackSoundEffect.STEP)
+                                     onIntent(MediaDetailIntent.UpdateRating(rating))
+                                 },
+                                 onSaveNotes = { notes ->
+                                     sound.play(TriackSoundEffect.COMPLETE)
+                                     onIntent(MediaDetailIntent.UpdateNotes(notes))
+                                 },
+                                 onOpenEditDetails = {
+                                     sound.play(TriackSoundEffect.SHEET_OPEN)
+                                     onIntent(MediaDetailIntent.OpenEditDetailsSheet)
+                                 },
+                                 onRequestRemove = {
+                                     sound.play(TriackSoundEffect.SHEET_OPEN)
+                                     showRemoveConfirmDialog = true
+                                 },
+                             )
+                         }
+                     }
                         }
 
-                        if (media.synopsis.isNotBlank() || media.genres.isNotEmpty()) {
-                            item(key = "synopsis_and_genres", contentType = "synopsis") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    if (media.synopsis.isNotBlank()) {
-                                        val isTruncatable = media.synopsis.length > 180
-                                        Column(
-                                            modifier = Modifier.let {
-                                                if (reducedMotion) it else it.animateContentSize(TriackMotion.smoothSettleSpring())
-                                            },
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = media.synopsis,
-                                                style = TriackTypography.Body,
-                                                color = Color.White.copy(alpha = 0.86f),
-                                                maxLines = if (synopsisExpanded) Int.MAX_VALUE else 4,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (isTruncatable) {
-                                                val expandInteraction = remember { MutableInteractionSource() }
-                                                Text(
-                                                    text = if (synopsisExpanded) "Show less" else "Read more",
-                                                    style = TriackTypography.NumericMeta,
-                                                    color = TriackColors.SignatureVolt,
-                                                    modifier = Modifier
-                                                        .clip(TriackShapes.ChipShape)
-                                                        .clickable(
-                                                            interactionSource = expandInteraction,
-                                                            indication = LocalIndication.current,
-                                                            role = Role.Button,
-                                                        ) {
-                                                            haptics.tick()
-                                                            synopsisExpanded = !synopsisExpanded
-                                                        }
-                                                        .padding(vertical = 4.dp),
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (media.genres.isNotEmpty()) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            media.genres.forEach { genre ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(TriackShapes.ChipShape)
-                                                        .background(Color.White.copy(alpha = 0.08f))
-                                                        .hairlineBorder(
-                                                            shape = TriackShapes.ChipShape,
-                                                            color = Color.White.copy(alpha = 0.12f),
-                                                        )
-                                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                                ) {
-                                                    Text(
-                                                        text = genre,
-                                                        style = TriackTypography.NumericMeta,
-                                                        color = Color.White.copy(alpha = 0.82f),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        adaptiveMediaTrackerSection(
-                            bundle = bundle,
-                            seasons = uiState.seasons,
-                            loggedUnitsSet = uiState.loggedUnitsSet,
-                            chapterAnchorUnit = uiState.chapterAnchorUnit,
-                            markUpToModeEnabled = uiState.markUpToModeEnabled,
-                            accentColor = accent,
-                            haptics = haptics,
-                            onToggleSeason = { season ->
-                                onIntent(MediaDetailIntent.ToggleSeasonAccordion(season))
-                            },
-                            onToggleMarkUpToMode = {
-                                onIntent(MediaDetailIntent.ToggleMarkUpToMode)
-                            },
-                            onMarkEpisode = { unit, season ->
-                                onIntent(MediaDetailIntent.MarkSingleEpisode(unit, season))
-                            },
-                            onMarkEpisodesUpTo = { unit, season ->
-                                onIntent(MediaDetailIntent.MarkEpisodesUpTo(unit, season))
-                            },
-                            onSelectChapterCell = { chapter ->
-                                onIntent(MediaDetailIntent.SelectChapterCell(chapter))
-                            },
-                            onClearAnchor = {
-                                onIntent(MediaDetailIntent.ClearChapterAnchor)
-                            },
-                            onEditEpisodeCount = {
-                                onIntent(MediaDetailIntent.OpenEditDetailsSheet)
-                            },
-                            reducedMotion = reducedMotion,
-                        )
-
-                        item(key = "management_panel", contentType = "management_panel") {
-                            DetailManagementSection(
-                                bundle = bundle,
-                                onUpdateState = { state -> onIntent(MediaDetailIntent.UpdateState(state)) },
-                                onUpdateRating = { rating -> onIntent(MediaDetailIntent.UpdateRating(rating)) },
-                                onSaveNotes = { notes -> onIntent(MediaDetailIntent.UpdateNotes(notes)) },
-                                onOpenEditDetails = { onIntent(MediaDetailIntent.OpenEditDetailsSheet) },
-                                onRequestRemove = { showRemoveConfirmDialog = true },
-                            )
-                        }
-                    }
-
-                        // Sticky scroll-pinned top header (Must 1182104007 pattern)
+                        // Sticky scroll-pinned top header refracting scrolling detail content via Haze
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color(0xF20A0A0C).copy(alpha = 0.72f + pinnedHeaderAlpha * 0.28f),
-                                        0.72f to Color(0xD60A0A0C).copy(alpha = 0.35f + pinnedHeaderAlpha * 0.65f),
-                                        1f to Color.Transparent,
-                                    ),
-                                )
+                                .let { base ->
+                                    if (pinnedHeaderAlpha > 0.05f) {
+                                        base.triackLiquidGlass(
+                                            shape = RoundedCornerShape(0.dp),
+                                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                                            accentTint = Color(0xCC0A0A0E),
+                                            elevation = 4.dp,
+                                        )
+                                    } else {
+                                        base
+                                    }
+                                }
                                 .windowInsetsPadding(WindowInsets.statusBars),
                         ) {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1114,6 +1187,7 @@ fun MediaDetailScreen(
                                     FrostedCircleButton(
                                         onClick = {
                                             haptics.tick()
+                                            sound.play(TriackSoundEffect.CLICK)
                                             onNavigateBack()
                                         },
                                         interactionSource = backInteraction,
@@ -1164,6 +1238,7 @@ fun MediaDetailScreen(
                                         FrostedCircleButton(
                                             onClick = {
                                                 haptics.tick()
+                                                sound.play(TriackSoundEffect.SHEET_OPEN)
                                                 onIntent(MediaDetailIntent.OpenEditDetailsSheet)
                                             },
                                             interactionSource = editInteraction,
@@ -1181,6 +1256,13 @@ fun MediaDetailScreen(
                                         FrostedCircleButton(
                                             onClick = {
                                                 haptics.tick()
+                                                sound.play(
+                                                    if (bundle.status.isPinned) {
+                                                        TriackSoundEffect.TOGGLE_OFF
+                                                    } else {
+                                                        TriackSoundEffect.TOGGLE_ON
+                                                    },
+                                                )
                                                 onIntent(MediaDetailIntent.TogglePin)
                                             },
                                             interactionSource = pinInteraction,
@@ -1193,7 +1275,7 @@ fun MediaDetailScreen(
                                                     Icons.Rounded.BookmarkBorder
                                                 },
                                                 contentDescription = "Pin to top",
-                                                tint = if (bundle.status.isPinned) TriackColors.SignatureVolt else Color.White,
+                                                tint = if (bundle.status.isPinned) themePalette.accent else Color.White,
                                                 modifier = Modifier.size(19.dp),
                                             )
                                         }
@@ -1309,6 +1391,7 @@ fun MediaDetailScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -1320,7 +1403,9 @@ private fun UnitProgressTrackingSection(
     bundle: MediaDetailBundle,
     onIntent: (MediaDetailIntent) -> Unit,
 ) {
+    val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val maxUnit = bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 50, 100)
     var directUnitText by rememberSaveable(bundle.media.id, bundle.status.currentUnit, bundle.status.bookUnitMode) {
         mutableStateOf(bundle.status.currentUnit.toString())
@@ -1379,7 +1464,7 @@ private fun UnitProgressTrackingSection(
             Text(
                 text = formatTabularText("${(bundle.progressFraction * 100f).toInt()}%"),
                 style = TriackTypography.NumericMeta.tabular,
-                color = TriackColors.SignatureVolt,
+                color = palette.accent,
             )
         }
 
@@ -1389,7 +1474,7 @@ private fun UnitProgressTrackingSection(
                 .fillMaxWidth()
                 .height(4.dp)
                 .clip(CircleShape),
-            color = TriackColors.SignatureVolt,
+            color = palette.accent,
             trackColor = Color.White.copy(alpha = 0.12f),
             strokeCap = StrokeCap.Round,
             gapSize = 0.dp,
@@ -1418,6 +1503,7 @@ private fun UnitProgressTrackingSection(
                         onClickLabel = "Decrease ${bundle.activeUnitSingular}",
                     ) {
                         haptics.tick()
+                        sound.play(TriackSoundEffect.STEP)
                         onIntent(MediaDetailIntent.StepUnit(-1))
                     },
                 contentAlignment = Alignment.Center,
@@ -1439,7 +1525,7 @@ private fun UnitProgressTrackingSection(
                     unfocusedTextColor = Color.White,
                     focusedLabelColor = Color.White,
                     unfocusedLabelColor = Color.White.copy(alpha = 0.65f),
-                    cursorColor = TriackColors.SignatureVolt,
+                    cursorColor = palette.accent,
                 ),
             )
 
@@ -1460,9 +1546,11 @@ private fun UnitProgressTrackingSection(
                         val parsed = directUnitText.toIntOrNull()
                         if (parsed != null) {
                             haptics.confirm()
+                            sound.play(TriackSoundEffect.COMPLETE)
                             onIntent(MediaDetailIntent.JumpToUnit(parsed, bundle.status.currentSeason))
                         } else {
                             haptics.reject()
+                            sound.play(TriackSoundEffect.REJECT)
                         }
                     }
                     .padding(horizontal = 12.dp),
@@ -1478,7 +1566,7 @@ private fun UnitProgressTrackingSection(
                     .triackPressScale(plusInteraction)
                     .triackFocusRing(shape = CircleShape)
                     .clip(CircleShape)
-                    .background(TriackColors.SignatureVolt)
+                    .background(palette.accent)
                     .clickable(
                         interactionSource = plusInteraction,
                         indication = LocalIndication.current,
@@ -1486,11 +1574,12 @@ private fun UnitProgressTrackingSection(
                         onClickLabel = "Increase ${bundle.activeUnitSingular}",
                     ) {
                         haptics.confirm()
+                        sound.play(TriackSoundEffect.STEP)
                         onIntent(MediaDetailIntent.StepUnit(1))
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Increase", tint = Color(0xFF0A0A0A))
+                Icon(Icons.Rounded.Add, contentDescription = "Increase", tint = palette.onAccent)
             }
         }
 
@@ -1500,6 +1589,7 @@ private fun UnitProgressTrackingSection(
                 val snapped = raw.roundToInt().toFloat()
                 if (snapped != sliderDraft) {
                     haptics.tick()
+                    sound.play(TriackSoundEffect.STEP)
                     sliderDraft = snapped
                     directUnitText = snapped.toInt().toString()
                 }
@@ -1515,14 +1605,14 @@ private fun UnitProgressTrackingSection(
             valueRange = 0f..maxUnit.toFloat().coerceAtLeast(1f),
             colors = SliderDefaults.colors(
                 thumbColor = Color.White,
-                activeTrackColor = TriackColors.SignatureVolt,
+                activeTrackColor = palette.accent,
                 inactiveTrackColor = Color.White.copy(alpha = 0.14f),
             ),
         )
 
         SwipeToMarkPill(
             nextUnitLabel = "${bundle.activeUnitSingular} ${bundle.nextUnitNumber}",
-            accentColor = TriackColors.SignatureVolt,
+            accentColor = palette.accent,
             isCompleted = bundle.status.state == TrackingState.COMPLETED && bundle.isAtFinalUnit,
             onSwipeConfirmed = { onIntent(MediaDetailIntent.SwipeMarkNext) },
             onOpenPrecisionStepper = { onIntent(MediaDetailIntent.OpenPrecisionStepper) },
@@ -2159,12 +2249,12 @@ private fun FrostedCircleButton(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(Color(0xDE101015))
-                .hairlineBorder(
+                .size(40.dp)
+                .triackLiquidGlass(
                     shape = CircleShape,
-                    color = Color.White.copy(alpha = 0.16f),
+                    variant = LiquidGlassVariant.CHROME_CAPSULE,
+                    accentTint = Color(0x9E101016),
+                    elevation = 6.dp,
                 ),
             contentAlignment = Alignment.Center,
         ) {

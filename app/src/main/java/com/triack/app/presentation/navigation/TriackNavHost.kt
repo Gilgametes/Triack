@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -41,6 +42,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -48,14 +51,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,13 +75,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.BottomNavFadeOverlay
 import com.triack.app.core.designsystem.components.FloatingGlassNavigationPill
-import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
+import com.triack.app.core.designsystem.theme.LocalTriackHazeState
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
@@ -85,6 +93,7 @@ import com.triack.app.core.designsystem.theme.TriackTypography
 import com.triack.app.core.designsystem.theme.triackDirectionalKeys
 import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
+import com.triack.app.data.auth.GlobalAuthFeedbackEvent
 import com.triack.app.presentation.dashboard.DashboardRoute
 import com.triack.app.presentation.detail.MediaDetailRoute
 import com.triack.app.presentation.detail.MediaDetailViewModel
@@ -92,6 +101,11 @@ import com.triack.app.presentation.home.HomeRoute
 import com.triack.app.presentation.library.LibraryRoute
 import com.triack.app.presentation.search.SearchRoute
 import com.triack.app.presentation.settings.SettingsVaultRoute
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 enum class TriackDockTab(
     val route: String,
@@ -111,23 +125,53 @@ enum class TriackDockTab(
 
 private const val ROUTE_DETAIL_PATTERN = "detail/{${MediaDetailViewModel.ARG_MEDIA_ID}}"
 private const val ROUTE_SETTINGS_VAULT = "settings/vault"
+private const val ROUTE_CUSTOMIZE_STUDIO = "settings/vault?focus=customize"
 
 @Composable
-fun TriackNavRoot() {
+fun TriackNavRoot(
+    initialTabRoute: String = TriackDockTab.HOME.route,
+    authFeedbackEvents: Flow<GlobalAuthFeedbackEvent> = emptyFlow(),
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val palette = TriackThemeTokens.palette
+    val customization = TriackThemeTokens.customization
+    val rootHazeState = rememberHazeState()
     var libraryAddTrigger by remember { mutableIntStateOf(0) }
+    var globalAuthBanner by remember { mutableStateOf<GlobalAuthFeedbackEvent?>(null) }
 
+    LaunchedEffect(authFeedbackEvents) {
+        authFeedbackEvents.collect { event ->
+            globalAuthBanner = event
+            if (event.isError) {
+                haptics.reject()
+                sound.play(TriackSoundEffect.REJECT)
+            } else {
+                haptics.confirm()
+                sound.play(TriackSoundEffect.COMPLETE)
+            }
+        }
+    }
+
+    LaunchedEffect(globalAuthBanner) {
+        if (globalAuthBanner != null) {
+            delay(3600L)
+            globalAuthBanner = null
+        }
+    }
+
+    val safeStartRoute = TriackDockTab.fromRoute(initialTabRoute)?.route ?: TriackDockTab.HOME.route
     val activeDockTab = TriackDockTab.fromRoute(currentRoute)
     val showFloatingNav = activeDockTab != null
 
     fun navigateToTab(tab: TriackDockTab) {
         if (currentRoute != tab.route) {
             haptics.tick()
+            sound.play(TriackSoundEffect.TAB_TICK)
             navController.navigate(tab.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
@@ -143,11 +187,18 @@ fun TriackNavRoot() {
             .fillMaxSize()
             .background(palette.canvas),
     ) {
-        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+        CompositionLocalProvider(
+            LocalSharedTransitionScope provides this,
+            LocalTriackHazeState provides rootHazeState,
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 NavHost(
                     navController = navController,
-                    startDestination = TriackDockTab.HOME.route,
+                    startDestination = safeStartRoute,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.canvas)
+                        .hazeSource(state = rootHazeState),
                     enterTransition = {
                         if (reducedMotion) {
                             EnterTransition.None
@@ -160,7 +211,7 @@ fun TriackNavRoot() {
                                     slideInHorizontally(TriackMotion.smoothSettleSpring()) { (it * 0.14f * dir).toInt() } +
                                         fadeIn(TriackMotion.smoothSettleSpring())
                                 }
-                                targetState.destination.route == ROUTE_SETTINGS_VAULT -> {
+                                targetState.destination.route?.startsWith(ROUTE_SETTINGS_VAULT) == true -> {
                                     slideInHorizontally(TriackMotion.smoothSettleSpring()) { (it * 0.16f).toInt() } +
                                         fadeIn(TriackMotion.smoothSettleSpring())
                                 }
@@ -189,7 +240,7 @@ fun TriackNavRoot() {
                     popEnterTransition = {
                         if (reducedMotion) {
                             EnterTransition.None
-                        } else if (initialState.destination.route == ROUTE_SETTINGS_VAULT) {
+                        } else if (initialState.destination.route?.startsWith(ROUTE_SETTINGS_VAULT) == true) {
                             slideInHorizontally(TriackMotion.smoothSettleSpring()) { -(it * 0.14f).toInt() } +
                                 fadeIn(TriackMotion.smoothSettleSpring())
                         } else {
@@ -199,7 +250,7 @@ fun TriackNavRoot() {
                     popExitTransition = {
                         if (reducedMotion) {
                             ExitTransition.None
-                        } else if (initialState.destination.route == ROUTE_SETTINGS_VAULT) {
+                        } else if (initialState.destination.route?.startsWith(ROUTE_SETTINGS_VAULT) == true) {
                             slideOutHorizontally(TriackMotion.snapSpring()) { (it * 0.16f).toInt() } +
                                 fadeOut(TriackMotion.snapSpring())
                         } else {
@@ -252,6 +303,9 @@ fun TriackNavRoot() {
                                 onOpenSettings = {
                                     navController.navigate(ROUTE_SETTINGS_VAULT)
                                 },
+                                onOpenCustomize = {
+                                    navController.navigate(ROUTE_CUSTOMIZE_STUDIO)
+                                },
                                 onOpenMediaDetail = { mediaId ->
                                     navController.navigate("detail/${Uri.encode(mediaId)}")
                                 },
@@ -259,9 +313,20 @@ fun TriackNavRoot() {
                         }
                     }
 
-                    composable(ROUTE_SETTINGS_VAULT) {
+                    composable(
+                        route = "$ROUTE_SETTINGS_VAULT?focus={focus}",
+                        arguments = listOf(
+                            navArgument("focus") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                        ),
+                    ) { backStack ->
+                        val focusSection = backStack.arguments?.getString("focus")
                         CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
                             SettingsVaultRoute(
+                                focusSection = focusSection,
                                 onNavigateBack = { navController.popBackStack() },
                             )
                         }
@@ -316,12 +381,62 @@ fun TriackNavRoot() {
                         activeTab = activeDockTab ?: TriackDockTab.HOME,
                         onSelectTab = ::navigateToTab,
                         showContextualAction = activeDockTab == TriackDockTab.LIBRARY,
+                        showLabels = customization.showDockLabels,
                         contextualActionLabel = "Add custom title",
                         onContextualAction = {
                             haptics.confirm()
+                            sound.play(TriackSoundEffect.SHEET_OPEN)
                             libraryAddTrigger += 1
                         },
                     )
+                }
+
+                AnimatedVisibility(
+                    visible = globalAuthBanner != null,
+                    enter = if (reducedMotion) {
+                        EnterTransition.None
+                    } else {
+                        slideInVertically(TriackMotion.tactileSpring()) { -it } + fadeIn(TriackMotion.smoothSettleSpring())
+                    },
+                    exit = if (reducedMotion) {
+                        ExitTransition.None
+                    } else {
+                        slideOutVertically(TriackMotion.snapSpring()) { -it } + fadeOut(TriackMotion.snapSpring())
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                ) {
+                    globalAuthBanner?.let { banner ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .triackLiquidGlass(
+                                    shape = CircleShape,
+                                    variant = LiquidGlassVariant.CHROME_CAPSULE,
+                                )
+                                .clickable { globalAuthBanner = null }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (banner.isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = if (banner.isError) palette.destructive else palette.success,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = banner.message,
+                                style = TriackTypography.CardTitleCompact,
+                                color = palette.textPrimary,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -329,11 +444,11 @@ fun TriackNavRoot() {
 }
 
 /**
- * Floating bottom dock adapted from OpenUI 1975833472 (Family Bottom Navigation Interaction):
- * - Fixed capsule dock anchored above the bottom safe-area inset
- * - Single sliding pill indicator gliding horizontally across uniform slots via spring physics
- * - Contextual trailing + action that springs in on Library and shrinks away on other tabs
- * - Directional keyboard (ArrowLeft / ArrowRight) and FocusRing accessibility support
+ * Floating Liquid Glass bottom dock adapted from OpenUI 1975833472 (Family Bottom Navigation)
+ * + DroidGlass SDF capsule rim refraction:
+ * - Translucent Backdrop-blurred & AGSL-lit floating capsule over live scrolling content
+ * - Sliding optical pill indicator gliding smoothly across slots via spring physics
+ * - Contextual trailing glass + action sphere that springs in on Library
  */
 @Composable
 fun TriackFloatingBottomDock(
@@ -342,6 +457,7 @@ fun TriackFloatingBottomDock(
     showContextualAction: Boolean,
     onContextualAction: () -> Unit,
     modifier: Modifier = Modifier,
+    showLabels: Boolean = TriackThemeTokens.customization.showDockLabels,
     contextualActionLabel: String = "Add custom title",
 ) {
     val palette = TriackThemeTokens.palette
@@ -388,7 +504,7 @@ fun TriackFloatingBottomDock(
                         .width(slotWidth)
                         .height(48.dp)
                         .clip(TriackShapes.PillShape)
-                        .background(palette.activePillBg),
+                        .background(palette.activePillBg.copy(alpha = 0.94f)),
                 )
 
                 Row(
@@ -410,6 +526,11 @@ fun TriackFloatingBottomDock(
                                     shape = TriackShapes.PillShape,
                                     ringColor = palette.accent,
                                 )
+                                .semantics {
+                                    if (!showLabels) {
+                                        contentDescription = tab.label
+                                    }
+                                }
                                 .selectable(
                                     selected = selected,
                                     interactionSource = interaction,
@@ -428,19 +549,21 @@ fun TriackFloatingBottomDock(
                                 imageVector = tab.icon,
                                 contentDescription = null,
                                 tint = if (selected) palette.activePillContent else palette.textSecondary,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(if (showLabels) 15.dp else 19.dp),
                             )
-                            Text(
-                                text = tab.label,
-                                style = TriackTypography.ChipLabel.copy(
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (selected) palette.activePillContent else palette.textSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (showLabels) {
+                                Text(
+                                    text = tab.label,
+                                    style = TriackTypography.ChipLabel.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (selected) palette.activePillContent else palette.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -473,10 +596,13 @@ fun TriackFloatingBottomDock(
                     modifier = Modifier
                         .size(54.dp)
                         .triackPressScale(actionInteraction)
-                        .clip(CircleShape)
-                        .background(palette.activePillBg)
-                        .hairlineBorder(shape = CircleShape, color = palette.border)
-                        .triackFocusRing(shape = CircleShape, ringColor = palette.accent)
+                        .triackLiquidGlass(
+                            shape = CircleShape,
+                            variant = LiquidGlassVariant.ACTION_PILL,
+                            accentTint = palette.accent,
+                            elevation = 12.dp,
+                        )
+                        .triackFocusRing(shape = CircleShape, ringColor = palette.textPrimary)
                         .semantics { contentDescription = contextualActionLabel }
                         .clickable(
                             interactionSource = actionInteraction,
@@ -490,7 +616,7 @@ fun TriackFloatingBottomDock(
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = contextualActionLabel,
-                        tint = palette.activePillContent,
+                        tint = palette.onAccent,
                         modifier = Modifier.size(22.dp),
                     )
                 }

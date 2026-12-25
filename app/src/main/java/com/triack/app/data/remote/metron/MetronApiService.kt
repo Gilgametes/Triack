@@ -22,6 +22,7 @@ interface MetronApiService {
 @Serializable
 data class MetronSeriesPageDto(
     @SerialName("count") val count: Int = 0,
+    @SerialName("next") val next: String? = null,
     @SerialName("results") val results: List<MetronSeriesSummaryDto> = emptyList(),
 )
 

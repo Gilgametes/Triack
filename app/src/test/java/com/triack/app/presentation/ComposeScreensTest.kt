@@ -272,7 +272,7 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("Vault").assertDoesNotExist()
         composeRule.onNodeWithText("Books").assertIsDisplayed()
         composeRule.onNodeWithText("Connect your free TMDB key to search this category").assertIsDisplayed()
-        composeRule.onNodeWithText("Open Vault Settings").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Connect Account").assertIsDisplayed().performClick()
         assertTrue(vaultSettingsRequested)
     }
 
@@ -297,9 +297,9 @@ class ComposeScreensTest {
             }
         }
 
-        composeRule.onNodeWithText("Purge All Stored Vault Keys")
-            .performScrollTo()
-            .performClick()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Purge All Stored Vault Keys"))
+        composeRule.onNodeWithText("Purge All Stored Vault Keys").performClick()
 
         assertFalse(vaultCleared)
         composeRule.onNodeWithText("Erase All Vault Keys?").assertIsDisplayed()
@@ -375,7 +375,7 @@ class ComposeScreensTest {
         }
 
         composeRule.onNodeWithText("Movies Catalog Locked").assertIsDisplayed()
-        composeRule.onNodeWithText("Open Vault Settings").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Connect Account").assertIsDisplayed().performClick()
         assertTrue(vaultOpened)
     }
 
@@ -517,10 +517,14 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("Light").assertIsDisplayed().performClick()
         assertEquals(com.triack.app.domain.preferences.AppThemeMode.LIGHT, chosenTheme)
 
-        composeRule.onNodeWithText("Export JSON").performScrollTo().performClick()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Export JSON"))
+        composeRule.onNodeWithText("Export JSON").performClick()
         assertTrue(exportRequested)
 
-        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Test Key")).onFirst().performScrollTo().performClick()
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Test Key"))
+        composeRule.onAllNodes(hasText("Test Key")).onFirst().performClick()
         assertTrue(testedTmdb)
     }
 
@@ -789,5 +793,164 @@ class ComposeScreensTest {
         composeRule.onNodeWithText("System").requestFocus()
         composeRule.onNodeWithText("System").performKeyInput { pressKey(Key.DirectionRight) }
         assertEquals(0, selectedIdx)
+    }
+
+    @Test
+    fun `SettingsVaultScreen Customization Studio dispatches accent, glass, corners, sound profile, and 1-click OAuth intents`() {
+        val intents = mutableListOf<com.triack.app.presentation.settings.SettingsVaultIntent>()
+
+        composeRule.setContent {
+            TriackTheme {
+                com.triack.app.presentation.settings.SettingsVaultScreen(
+                    uiState = com.triack.app.presentation.settings.SettingsVaultUiState(
+                        hasEffectiveTmdbKey = true,
+                        configuredAniListClientId = "21889",
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    focusSection = "customize",
+                    onNavigateBack = {},
+                    onIntent = { intents.add(it) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Customize Studio").assertIsDisplayed()
+        composeRule.onNodeWithText("Glacier").performClick()
+        assertTrue(
+            intents.any {
+                it is com.triack.app.presentation.settings.SettingsVaultIntent.SetAccentPreset &&
+                    it.preset == com.triack.app.domain.preferences.AccentPreset.GLACIER
+            },
+        )
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Frosted"))
+        composeRule.onNodeWithText("Frosted").performClick()
+        assertTrue(
+            intents.any {
+                it is com.triack.app.presentation.settings.SettingsVaultIntent.SetGlassIntensity &&
+                    it.intensity == com.triack.app.domain.preferences.GlassIntensity.FROSTED
+            },
+        )
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("2 Columns"))
+        composeRule.onNodeWithText("2 Columns").performClick()
+        assertTrue(
+            intents.any {
+                it is com.triack.app.presentation.settings.SettingsVaultIntent.SetGridColumnCount &&
+                    it.columns == 2
+            },
+        )
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Tactile Key"))
+        composeRule.onNodeWithText("Tactile Key").performClick()
+        assertTrue(
+            intents.any {
+                it is com.triack.app.presentation.settings.SettingsVaultIntent.SetSoundProfile &&
+                    it.profile == com.triack.app.core.designsystem.audio.SoundProfile.MECHANICAL
+            },
+        )
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Continue on AniList.co →"))
+        composeRule.onNodeWithText("Continue on AniList.co →").performClick()
+        assertTrue(
+            intents.any {
+                it is com.triack.app.presentation.settings.SettingsVaultIntent.LaunchAniListOAuth
+            },
+        )
+
+        composeRule.onAllNodes(hasScrollAction()).onFirst()
+            .performScrollToNode(hasText("Continue on TheMovieDB.org →"))
+        composeRule.onNodeWithText("Continue on TheMovieDB.org →").performClick()
+        assertTrue(
+            intents.any {
+                it == com.triack.app.presentation.settings.SettingsVaultIntent.LaunchTmdbWebsiteLogin
+            },
+        )
+    }
+
+    @Test
+    fun `TriackFloatingBottomDock supports compact icon-only mode when showLabels is false`() {
+        var active by mutableStateOf(TriackDockTab.HOME)
+        composeRule.setContent {
+            TriackTheme {
+                TriackFloatingBottomDock(
+                    activeTab = active,
+                    onSelectTab = { active = it },
+                    showContextualAction = false,
+                    onContextualAction = {},
+                    showLabels = false,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Library").assertIsDisplayed().performClick()
+        assertEquals(TriackDockTab.LIBRARY, active)
+    }
+
+    @Test
+    fun `HomeScreen triggers LoadNextPage near catalog bottom and respects 2-column grid customization`() {
+        var loadMoreCount = 0
+        val items = (1..6).map { idx ->
+            com.triack.app.domain.model.UnifiedSearchResult(
+                id = "ani_$idx",
+                externalId = "$idx",
+                source = MediaSource.ANILIST,
+                mediaType = MediaType.ANIME,
+                title = "Series $idx",
+                releaseYear = 2024,
+            )
+        }
+
+        composeRule.setContent {
+            TriackTheme(
+                preferences = com.triack.app.domain.preferences.UserPreferencesSnapshot(
+                    gridColumnCount = 2,
+                ),
+            ) {
+                com.triack.app.presentation.home.HomeScreen(
+                    uiState = com.triack.app.presentation.home.HomeUiState(
+                        selectedCategory = com.triack.app.domain.model.HomeDiscoveryCategory.ANIME,
+                        isLoading = false,
+                        popularGrid = kotlinx.collections.immutable.persistentListOf(
+                            items[0], items[1], items[2], items[3], items[4], items[5],
+                        ),
+                        hasMoreCatalog = true,
+                    ),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { intent ->
+                        if (intent is com.triack.app.presentation.home.HomeIntent.LoadNextPage) {
+                            loadMoreCount += 1
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Explore Anime").assertIsDisplayed()
+        composeRule.onNodeWithText("Series 1").assertIsDisplayed()
+        assertTrue(loadMoreCount >= 1)
+    }
+
+    @Test
+    fun `SearchScreen idle quick-discovery prompt populates query and submits search`() {
+        val captured = mutableListOf<SearchIntent>()
+        composeRule.setContent {
+            TriackTheme {
+                SearchScreen(
+                    uiState = SearchUiState(query = ""),
+                    snackbarHostState = SnackbarHostState(),
+                    onIntent = { captured.add(it) },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Dune").assertIsDisplayed().performClick()
+        assertTrue(captured.any { it is SearchIntent.QueryChanged && it.query == "Dune" })
+        assertTrue(captured.any { it == SearchIntent.SubmitSearch })
     }
 }

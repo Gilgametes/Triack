@@ -11,6 +11,7 @@ interface GoogleBooksApiService {
     suspend fun searchVolumes(
         @Query("q") query: String,
         @Query("maxResults") maxResults: Int = 12,
+        @Query("startIndex") startIndex: Int = 0,
         @Query("printType") printType: String = "books",
         @Query("orderBy") orderBy: String = "relevance",
     ): GoogleBooksSearchResponseDto

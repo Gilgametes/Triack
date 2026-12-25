@@ -31,6 +31,14 @@ data class HomeFeedBundle(
     val topTenHero: ImmutableList<UnifiedSearchResult> = persistentListOf(),
     val trendingNow: ImmutableList<UnifiedSearchResult> = persistentListOf(),
     val popularGrid: ImmutableList<UnifiedSearchResult> = persistentListOf(),
+    val hasMoreCatalog: Boolean = true,
     val missingCredential: MissingCategoryCredential? = null,
     val errorMessage: String? = null,
+)
+
+@Immutable
+data class HomeCatalogPage(
+    val items: ImmutableList<UnifiedSearchResult> = persistentListOf(),
+    val page: Int = 1,
+    val hasMore: Boolean = false,
 )

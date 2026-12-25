@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
@@ -80,11 +81,17 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
 import com.triack.app.core.designsystem.components.EditorialRevealItem
+import com.triack.app.core.designsystem.components.LiquidGlassIconCircle
+import com.triack.app.core.designsystem.components.LiquidGlassPillButton
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackMotion
@@ -111,6 +118,7 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 fun DashboardRoute(
     onOpenSettings: () -> Unit = {},
+    onOpenCustomize: () -> Unit = {},
     onOpenMediaDetail: (String) -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
@@ -133,6 +141,7 @@ fun DashboardRoute(
         snackbarHostState = snackbarHostState,
         onIntent = viewModel::onIntent,
         onOpenSettings = onOpenSettings,
+        onOpenCustomize = onOpenCustomize,
         onOpenMediaDetail = onOpenMediaDetail,
     )
 }
@@ -143,10 +152,13 @@ fun DashboardScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onIntent: (DashboardIntent) -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenCustomize: () -> Unit = {},
     onOpenMediaDetail: (String) -> Unit = {},
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val prefs = uiState.preferences
     val isSignedIn = !prefs.googleAccountEmail.isNullOrBlank()
     val avatarModel = prefs.avatarUrl?.takeIf { it.isNotBlank() } ?: prefs.googleAccountPhotoUrl
@@ -159,9 +171,10 @@ fun DashboardScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
-                        .clip(TriackShapes.ControlShape)
-                        .background(palette.elevated)
-                        .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
+                        .triackLiquidGlass(
+                            shape = shapes.cardShape,
+                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                        )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -221,10 +234,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = "Profile",
                                     style = TriackTypography.HeroTitle,
@@ -233,42 +243,31 @@ fun DashboardScreen(
                                 SyncStatusChip(
                                     syncStatus = uiState.syncStatus,
                                     onClick = {
+                                        haptics.tick()
+                                        sound.play(TriackSoundEffect.CLICK)
                                         if (isSignedIn) {
-                                            haptics.tick()
                                             onIntent(DashboardIntent.SyncNow)
                                         } else {
-                                            haptics.tick()
                                             onOpenSettings()
                                         }
                                     },
                                 )
                             }
 
-                            val settingsInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .triackPressScale(settingsInteraction)
-                                    .triackFocusRing(shape = CircleShape)
-                                    .clip(CircleShape)
-                                    .background(palette.card)
-                                    .hairlineBorder(shape = CircleShape, color = palette.border)
-                                    .clickable(
-                                        interactionSource = settingsInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                        onClickLabel = "Settings",
-                                    ) {
-                                        haptics.tick()
-                                        onOpenSettings()
-                                    },
-                                contentAlignment = Alignment.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
+                                LiquidGlassPillButton(
+                                    label = "Customize",
+                                    leadingIcon = Icons.Rounded.Palette,
+                                    onClick = onOpenCustomize,
+                                )
+                                LiquidGlassIconCircle(
+                                    icon = Icons.Rounded.Settings,
                                     contentDescription = "Settings",
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(20.dp),
+                                    sizeDp = 44.dp,
+                                    onClick = onOpenSettings,
                                 )
                             }
                         }
@@ -281,7 +280,7 @@ fun DashboardScreen(
                         contentType = "profile_hero",
                     ) {
                         TonalPanel(
-                            cornerRadius = TriackShapes.HeroCorner,
+                            cornerRadius = shapes.heroCorner,
                             containerColor = palette.card,
                             borderColor = palette.border,
                         ) {
@@ -350,38 +349,41 @@ fun DashboardScreen(
 
                                     val editInteraction = remember { MutableInteractionSource() }
                                     Row(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 36.dp)
-                                            .triackPressScale(editInteraction)
-                                            .triackFocusRing(shape = TriackShapes.PillShape)
-                                            .clip(TriackShapes.PillShape)
-                                            .background(palette.elevated)
-                                            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
-                                            .clickable(
-                                                interactionSource = editInteraction,
-                                                indication = LocalIndication.current,
-                                                role = Role.Button,
-                                            ) {
-                                                haptics.tick()
-                                                onIntent(DashboardIntent.OpenEditProfile)
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = null,
-                                            tint = palette.textPrimary,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                        Text(
-                                            text = "Edit",
-                                            style = TriackTypography.NumericMeta,
-                                            color = palette.textPrimary,
-                                        )
-                                    }
-                                }
+                                         modifier = Modifier
+                                             .defaultMinSize(minHeight = 36.dp)
+                                             .triackPressScale(editInteraction)
+                                             .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+                                             .triackLiquidGlass(
+                                                 shape = TriackShapes.PillShape,
+                                                 variant = LiquidGlassVariant.ACTION_PILL,
+                                                 elevation = 2.dp,
+                                             )
+                                             .clickable(
+                                                 interactionSource = editInteraction,
+                                                 indication = LocalIndication.current,
+                                                 role = Role.Button,
+                                             ) {
+                                                 haptics.tick()
+                                                 sound.play(TriackSoundEffect.SHEET_OPEN)
+                                                 onIntent(DashboardIntent.OpenEditProfile)
+                                             }
+                                             .padding(horizontal = 12.dp, vertical = 7.dp),
+                                         verticalAlignment = Alignment.CenterVertically,
+                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                     ) {
+                                         Icon(
+                                             imageVector = Icons.Rounded.Edit,
+                                             contentDescription = null,
+                                             tint = palette.textPrimary,
+                                             modifier = Modifier.size(13.dp),
+                                         )
+                                         Text(
+                                             text = "Edit",
+                                             style = TriackTypography.NumericMeta,
+                                             color = palette.textPrimary,
+                                         )
+                                     }
+                                 }
 
                                 if (prefs.bio.isNotBlank()) {
                                     Text(
@@ -404,7 +406,7 @@ fun DashboardScreen(
                         ) {
                             EditorialRevealItem(index = 0, key = "profile_cards") {
                                 TonalPanel(
-                                    cornerRadius = TriackShapes.HeroCorner,
+                                    cornerRadius = shapes.heroCorner,
                                     containerColor = palette.card,
                                     borderColor = palette.border,
                                 ) {
@@ -431,31 +433,14 @@ fun DashboardScreen(
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        val signInInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            modifier = Modifier
-                                                .defaultMinSize(minHeight = 42.dp)
-                                                .triackPressScale(signInInteraction)
-                                                .triackFocusRing(shape = TriackShapes.PillShape)
-                                                .clip(TriackShapes.PillShape)
-                                                .background(palette.activePillBg)
-                                                .clickable(
-                                                    interactionSource = signInInteraction,
-                                                    indication = LocalIndication.current,
-                                                    role = Role.Button,
-                                                ) {
-                                                    haptics.confirm()
-                                                    onIntent(DashboardIntent.RequestGoogleSignIn)
-                                                }
-                                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = "Sign in",
-                                                style = TriackTypography.ChipLabel,
-                                                color = palette.activePillContent,
-                                            )
-                                        }
+                                        LiquidGlassPillButton(
+                                            label = "Sign in",
+                                            emphasized = true,
+                                            onClick = {
+                                                haptics.confirm()
+                                                onIntent(DashboardIntent.RequestGoogleSignIn)
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -473,10 +458,12 @@ fun DashboardScreen(
                                 favorites = uiState.favoriteBundles,
                                 onOpenDetail = { mediaId ->
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.CLICK)
                                     onOpenMediaDetail(mediaId)
                                 },
                                 onOpenPicker = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.SHEET_OPEN)
                                     onIntent(DashboardIntent.OpenFavoritePicker)
                                 },
                             )
@@ -495,6 +482,7 @@ fun DashboardScreen(
                                 target = prefs.yearlyGoalTarget,
                                 onEditGoal = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.SHEET_OPEN)
                                     onIntent(DashboardIntent.OpenGoalDialog)
                                 },
                             )
@@ -508,7 +496,7 @@ fun DashboardScreen(
                             contentType = "prompt_card",
                         ) {
                             TonalPanel(
-                                cornerRadius = TriackShapes.HeroCorner,
+                                cornerRadius = shapes.heroCorner,
                                 containerColor = palette.card,
                                 borderColor = palette.border,
                             ) {
@@ -535,31 +523,15 @@ fun DashboardScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.size(12.dp))
-                                    val seedInteraction = remember { MutableInteractionSource() }
-                                    Box(
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 46.dp)
-                                            .triackPressScale(seedInteraction)
-                                            .triackFocusRing(shape = TriackShapes.PillShape)
-                                            .clip(TriackShapes.PillShape)
-                                            .background(palette.activePillBg)
-                                            .clickable(
-                                                interactionSource = seedInteraction,
-                                                indication = LocalIndication.current,
-                                                role = Role.Button,
-                                            ) {
-                                                haptics.confirm()
-                                                onIntent(DashboardIntent.LoadShowcaseData)
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "Load Samples",
-                                            style = TriackTypography.ChipLabel,
-                                            color = palette.activePillContent,
-                                        )
-                                    }
+                                    LiquidGlassPillButton(
+                                        label = "Load Samples",
+                                        emphasized = true,
+                                        soundEffect = TriackSoundEffect.COMPLETE,
+                                        onClick = {
+                                            haptics.confirm()
+                                            onIntent(DashboardIntent.LoadShowcaseData)
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -706,10 +678,13 @@ private fun SyncStatusChip(
     val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
-            .triackFocusRing(shape = TriackShapes.PillShape)
-            .clip(TriackShapes.PillShape)
-            .background(palette.card)
-            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+            .triackPressScale(interaction)
+            .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+            .triackLiquidGlass(
+                shape = TriackShapes.PillShape,
+                variant = LiquidGlassVariant.ACTION_PILL,
+                elevation = 2.dp,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -741,8 +716,9 @@ private fun FavoriteFourShowcaseCard(
     onOpenPicker: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     TonalPanel(
-        cornerRadius = TriackShapes.HeroCorner,
+        cornerRadius = shapes.heroCorner,
         containerColor = palette.card,
         borderColor = palette.border,
     ) {
@@ -787,7 +763,7 @@ private fun FavoriteFourShowcaseCard(
                 for (slot in 0 until 4) {
                     val bundle = favorites.getOrNull(slot)
                     if (bundle != null) {
-                        val slotShape = RoundedCornerShape(10.dp)
+                        val slotShape = RoundedCornerShape(shapes.posterCorner + 2.dp)
                         EditorialPosterPlate(
                             title = bundle.media.title,
                             mediaType = bundle.media.mediaType,
@@ -795,7 +771,7 @@ private fun FavoriteFourShowcaseCard(
                             releaseYear = bundle.media.releaseYear,
                             creatorOrStudio = bundle.media.creatorOrStudio,
                             compactFallback = true,
-                            cornerRadius = 10.dp,
+                            cornerRadius = shapes.posterCorner + 2.dp,
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(2f / 3f)
@@ -808,15 +784,16 @@ private fun FavoriteFourShowcaseCard(
                                 },
                         )
                     } else {
+                        val emptySlotShape = RoundedCornerShape(shapes.posterCorner + 2.dp)
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(2f / 3f)
-                                .triackFocusRing(shape = RoundedCornerShape(10.dp))
-                                .clip(RoundedCornerShape(10.dp))
+                                .triackFocusRing(shape = emptySlotShape)
+                                .clip(emptySlotShape)
                                 .background(palette.elevated)
                                 .hairlineBorder(
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = emptySlotShape,
                                     color = palette.border,
                                 )
                                 .clickable(
@@ -847,6 +824,7 @@ private fun YearlyGoalCard(
     onEditGoal: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val safeTarget = target.coerceAtLeast(1)
     val year = remember { Year.now().value }
     val segments = 10
@@ -855,7 +833,7 @@ private fun YearlyGoalCard(
         .coerceIn(0, segments)
 
     TonalPanel(
-        cornerRadius = TriackShapes.HeroCorner,
+        cornerRadius = shapes.heroCorner,
         containerColor = palette.card,
         borderColor = palette.border,
     ) {
@@ -941,6 +919,7 @@ private fun EditProfileSheet(
 ) {
     val palette = TriackThemeTokens.palette
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var displayName by rememberSaveable { mutableStateOf(initialName) }
@@ -995,38 +974,15 @@ private fun EditProfileSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 44.dp)
-                        .triackFocusRing(shape = TriackShapes.PillShape)
-                        .clip(TriackShapes.PillShape)
-                        .background(palette.card)
-                        .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
-                        .clickable(role = Role.Button) {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(16.dp),
+                LiquidGlassPillButton(
+                    label = "Choose Photo",
+                    leadingIcon = Icons.Rounded.PhotoLibrary,
+                    onClick = {
+                        photoPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
-                        Text(
-                            text = "Choose Photo",
-                            style = TriackTypography.ChipLabel,
-                            color = palette.textPrimary,
-                        )
-                    }
-                }
+                    },
+                )
             }
 
             OutlinedTextField(
@@ -1065,31 +1021,16 @@ private fun EditProfileSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            val saveInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 50.dp)
-                    .triackPressScale(saveInteraction)
-                    .triackFocusRing(shape = TriackShapes.PillShape)
-                    .clip(TriackShapes.PillShape)
-                    .background(palette.activePillBg)
-                    .clickable(
-                        interactionSource = saveInteraction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                    ) {
-                        haptics.confirm()
-                        onSave(displayName, handle, bio, avatarUrl.trim().takeIf { it.isNotEmpty() })
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Save Profile",
-                    style = TriackTypography.ButtonLabel,
-                    color = palette.activePillContent,
-                )
-            }
+            LiquidGlassPillButton(
+                label = "Save Profile",
+                emphasized = true,
+                soundEffect = TriackSoundEffect.COMPLETE,
+                onClick = {
+                    haptics.confirm()
+                    onSave(displayName, handle, bio, avatarUrl.trim().takeIf { it.isNotEmpty() })
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(8.dp))
         }
     }
@@ -1104,7 +1045,9 @@ private fun FavoriteFourPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -1164,15 +1107,16 @@ private fun FavoriteFourPickerSheet(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .triackFocusRing(shape = TriackShapes.ControlShape)
-                                .clip(TriackShapes.ControlShape)
+                                .triackFocusRing(shape = shapes.controlShape)
+                                .clip(shapes.controlShape)
                                 .background(if (isPinned) palette.card else Color.Transparent)
                                 .hairlineBorder(
-                                    shape = TriackShapes.ControlShape,
+                                    shape = shapes.controlShape,
                                     color = if (isPinned) palette.accent else palette.border,
                                 )
                                 .clickable(role = Role.Button) {
                                     haptics.tick()
+                                    sound.play(if (isPinned) TriackSoundEffect.TOGGLE_OFF else TriackSoundEffect.TOGGLE_ON)
                                     onToggleFavorite(bundle.media.id)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1218,6 +1162,7 @@ private fun YearlyGoalDialog(
     onSave: (Int) -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val sound = LocalTriackSound.current
     var draft by rememberSaveable { mutableStateOf(currentTarget.toString()) }
 
     AlertDialog(
@@ -1250,6 +1195,7 @@ private fun YearlyGoalDialog(
             TextButton(
                 onClick = {
                     val target = (draft.toIntOrNull() ?: currentTarget).coerceIn(1, 500)
+                    sound.play(TriackSoundEffect.COMPLETE)
                     onSave(target)
                 },
             ) {

@@ -1,10 +1,8 @@
 package com.triack.app.presentation.search
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +17,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +56,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,17 +77,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
 import com.triack.app.core.designsystem.components.EditorialRevealItem
+import com.triack.app.core.designsystem.components.LiquidGlassPillButton
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
@@ -95,6 +102,15 @@ import com.triack.app.core.designsystem.theme.triackFocusRing
 import com.triack.app.core.designsystem.theme.triackPressScale
 import com.triack.app.domain.model.MediaNormalizer
 import com.triack.app.domain.model.UnifiedSearchResult
+
+private val IDLE_DISCOVERY_PROMPTS = listOf(
+    "Dune",
+    "Frieren",
+    "Interstellar",
+    "Chainsaw Man",
+    "Severance",
+    "Batman",
+)
 
 @Composable
 fun SearchRoute(
@@ -122,6 +138,7 @@ fun SearchRoute(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     uiState: SearchUiState,
@@ -129,8 +146,47 @@ fun SearchScreen(
     onIntent: (SearchIntent) -> Unit,
 ) {
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     var searchFocused by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    val shouldLoadMore by remember(
+        uiState.query,
+        uiState.selectedCategory,
+        uiState.visibleResults.size,
+        uiState.isSearching,
+        uiState.isLoadingMore,
+        uiState.hasMoreResults,
+        uiState.loadMoreError,
+        uiState.missingCategoryPrompt,
+    ) {
+        derivedStateOf {
+            if (
+                uiState.query.trim().length < 2 ||
+                uiState.isSearching ||
+                uiState.isLoadingMore ||
+                !uiState.hasMoreResults ||
+                uiState.loadMoreError != null ||
+                uiState.missingCategoryPrompt != null ||
+                uiState.visibleResults.isEmpty()
+            ) {
+                false
+            } else {
+                val layoutInfo = listState.layoutInfo
+                val totalItems = layoutInfo.totalItemsCount
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                totalItems > 0 && lastVisible >= totalItems - 3
+            }
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            onIntent(SearchIntent.LoadNextPage)
+        }
+    }
 
     Scaffold(
         containerColor = palette.canvas,
@@ -140,9 +196,10 @@ fun SearchScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
-                        .clip(TriackShapes.CardShape)
-                        .background(palette.elevated)
-                        .hairlineBorder(shape = TriackShapes.CardShape, color = palette.border)
+                        .triackLiquidGlass(
+                            shape = shapes.cardShape,
+                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                        )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -155,11 +212,12 @@ fun SearchScreen(
         },
     ) { _ ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.canvas)
                 .imePadding(),
-            contentPadding = PaddingValues(bottom = 120.dp),
+            contentPadding = PaddingValues(bottom = 128.dp),
         ) {
             item(key = "search_header", contentType = "search_header") {
                 Column(
@@ -179,15 +237,15 @@ fun SearchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 52.dp)
-                            .clip(TriackShapes.CardShape)
-                            .background(palette.card)
-                            .hairlineBorder(
-                                shape = TriackShapes.CardShape,
-                                color = if (searchFocused || uiState.query.isNotBlank()) {
-                                    palette.textPrimary.copy(alpha = 0.28f)
+                            .triackLiquidGlass(
+                                shape = shapes.cardShape,
+                                variant = LiquidGlassVariant.ACTION_PILL,
+                                accentTint = if (searchFocused || uiState.query.isNotBlank()) {
+                                    palette.elevated.copy(alpha = 0.90f)
                                 } else {
-                                    palette.border
+                                    null
                                 },
+                                elevation = if (searchFocused) 8.dp else 2.dp,
                             )
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +275,10 @@ fun SearchScreen(
                                 cursorBrush = SolidColor(palette.accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(
-                                    onSearch = { onIntent(SearchIntent.SubmitSearch) },
+                                    onSearch = {
+                                        sound.play(TriackSoundEffect.CLICK)
+                                        onIntent(SearchIntent.SubmitSearch)
+                                    },
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -227,6 +288,7 @@ fun SearchScreen(
                                             keyEvent.key == Key.Escape &&
                                             uiState.query.isNotEmpty()
                                         ) {
+                                            sound.play(TriackSoundEffect.CLICK)
                                             onIntent(SearchIntent.ClearQuery)
                                             true
                                         } else {
@@ -239,6 +301,7 @@ fun SearchScreen(
                             IconButton(
                                 onClick = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.CLICK)
                                     onIntent(SearchIntent.ClearQuery)
                                 },
                             ) {
@@ -260,11 +323,13 @@ fun SearchScreen(
                                 onPrevious = {
                                     val entries = SearchMediaCategory.entries
                                     val idx = uiState.selectedCategory.ordinal
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(SearchIntent.SelectCategory(entries[(idx - 1 + entries.size) % entries.size]))
                                 },
                                 onNext = {
                                     val entries = SearchMediaCategory.entries
                                     val idx = uiState.selectedCategory.ordinal
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(SearchIntent.SelectCategory(entries[(idx + 1) % entries.size]))
                                 },
                             ),
@@ -276,6 +341,7 @@ fun SearchScreen(
                                 selected = uiState.selectedCategory == category,
                                 onClick = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(SearchIntent.SelectCategory(category))
                                 },
                             )
@@ -304,7 +370,7 @@ fun SearchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 10.dp),
-                        cornerRadius = TriackShapes.HeroCorner,
+                        cornerRadius = shapes.heroCorner,
                     ) {
                         Column(
                             modifier = Modifier
@@ -317,31 +383,14 @@ fun SearchScreen(
                                 style = TriackTypography.Body,
                                 color = palette.textPrimary,
                             )
-                            val vaultInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .triackPressScale(vaultInteraction)
-                                    .triackFocusRing(shape = TriackShapes.PillShape)
-                                    .clip(TriackShapes.PillShape)
-                                    .background(palette.activePillBg)
-                                    .clickable(
-                                        interactionSource = vaultInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                    ) {
-                                        haptics.tick()
-                                        onIntent(SearchIntent.OpenVaultSettings)
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = prompt.actionLabel,
-                                    style = TriackTypography.ButtonLabel,
-                                    color = palette.activePillContent,
-                                )
-                            }
+                            LiquidGlassPillButton(
+                                label = prompt.actionLabel,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.tick()
+                                    onIntent(SearchIntent.OpenVaultSettings)
+                                },
+                            )
                         }
                     }
                 }
@@ -350,19 +399,37 @@ fun SearchScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Text(
-                            text = "Find anything to track",
-                            style = TriackTypography.SectionTitle,
-                            color = palette.textPrimary,
-                        )
-                        Text(
-                            text = "Type at least 2 characters to search movies, series, anime, manga, books, and comics.",
-                            style = TriackTypography.Body,
-                            color = palette.textSecondary,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Find anything to track",
+                                style = TriackTypography.SectionTitle,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = "Type at least 2 characters to search movies, series, anime, manga, books, and comics.",
+                                style = TriackTypography.Body,
+                                color = palette.textSecondary,
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IDLE_DISCOVERY_PROMPTS.forEach { sampleQuery ->
+                                LiquidGlassPillButton(
+                                    label = sampleQuery,
+                                    soundEffect = TriackSoundEffect.TAB_TICK,
+                                    onClick = {
+                                        haptics.tick()
+                                        onIntent(SearchIntent.QueryChanged(sampleQuery))
+                                        onIntent(SearchIntent.SubmitSearch)
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             } else if (uiState.visibleResults.isEmpty()) {
@@ -382,7 +449,7 @@ fun SearchScreen(
                     contentType = { _, _ -> "search_result" },
                 ) { index, result ->
                     EditorialRevealItem(
-                        index = index,
+                        index = index.coerceAtMost(8),
                         key = uiState.query to uiState.selectedCategory,
                     ) {
                         UnifiedSearchResultRow(
@@ -390,8 +457,67 @@ fun SearchScreen(
                             alreadyInLibrary = result.id in uiState.importedMediaIds,
                             isFirst = index == 0,
                             isLast = index == totalCount - 1,
-                            onClick = { onIntent(SearchIntent.ImportAndOpenMedia(result)) },
+                            onClick = {
+                                sound.play(
+                                    if (result.id in uiState.importedMediaIds) {
+                                        TriackSoundEffect.CLICK
+                                    } else {
+                                        TriackSoundEffect.COMPLETE
+                                    },
+                                )
+                                onIntent(SearchIntent.ImportAndOpenMedia(result))
+                            },
                         )
+                    }
+                }
+
+                when {
+                    uiState.isLoadingMore -> {
+                        items(
+                            count = 2,
+                            key = { "search_loading_more_$it" },
+                            contentType = { "shimmer_more" },
+                        ) {
+                            ShimmerSkeletonCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 5.dp)
+                                    .height(86.dp),
+                            )
+                        }
+                    }
+
+                    uiState.loadMoreError != null -> {
+                        item(key = "search_load_more_error", contentType = "load_more_error") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LiquidGlassPillButton(
+                                    label = "Retry loading more",
+                                    leadingIcon = Icons.Rounded.Refresh,
+                                    onClick = { onIntent(SearchIntent.LoadNextPage) },
+                                )
+                            }
+                        }
+                    }
+
+                    uiState.hasMoreResults -> {
+                        item(key = "search_load_more_pill", contentType = "load_more_pill") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LiquidGlassPillButton(
+                                    label = "Load More Results",
+                                    onClick = { onIntent(SearchIntent.LoadNextPage) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -408,14 +534,16 @@ private fun UnifiedSearchResultRow(
     onClick: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val reducedMotion = LocalReducedMotion.current
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
-    val groupShape = remember(isFirst, isLast) {
+    val cardCorner = shapes.cardCorner
+    val groupShape = remember(isFirst, isLast, cardCorner) {
         when {
-            isFirst && isLast -> RoundedCornerShape(TriackShapes.CardCorner)
-            isFirst -> RoundedCornerShape(topStart = TriackShapes.CardCorner, topEnd = TriackShapes.CardCorner)
-            isLast -> RoundedCornerShape(bottomStart = TriackShapes.CardCorner, bottomEnd = TriackShapes.CardCorner)
+            isFirst && isLast -> RoundedCornerShape(cardCorner)
+            isFirst -> RoundedCornerShape(topStart = cardCorner, topEnd = cardCorner)
+            isLast -> RoundedCornerShape(bottomStart = cardCorner, bottomEnd = cardCorner)
             else -> RoundedCornerShape(0.dp)
         }
     }
@@ -454,7 +582,7 @@ private fun UnifiedSearchResultRow(
                 releaseYear = result.releaseYear,
                 creatorOrStudio = sanitizedCreator,
                 compactFallback = true,
-                cornerRadius = TriackShapes.PosterCorner,
+                cornerRadius = shapes.posterCorner,
                 modifier = Modifier
                     .width(48.dp)
                     .aspectRatio(2f / 3f)
@@ -505,9 +633,11 @@ private fun UnifiedSearchResultRow(
             Box(
                 modifier = Modifier
                     .defaultMinSize(minHeight = 36.dp)
-                    .clip(TriackShapes.PillShape)
-                    .background(
-                        if (alreadyInLibrary) palette.elevated else palette.activePillBg,
+                    .triackLiquidGlass(
+                        shape = TriackShapes.PillShape,
+                        variant = LiquidGlassVariant.ACTION_PILL,
+                        accentTint = if (alreadyInLibrary) null else palette.activePillBg,
+                        elevation = if (alreadyInLibrary) 1.dp else 4.dp,
                     )
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center,
@@ -536,7 +666,7 @@ private fun UnifiedSearchResultRow(
                         Icon(
                             imageVector = if (tracked) Icons.Rounded.Check else Icons.Rounded.Add,
                             contentDescription = null,
-                            tint = if (tracked) TriackColors.JadeMint else palette.activePillContent,
+                            tint = if (tracked) palette.success else palette.activePillContent,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
@@ -571,18 +701,13 @@ private fun MediaCategoryFilterChip(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
-            .triackFocusRing(shape = shape)
-            .clip(shape)
-            .background(
-                if (selected) palette.activePillBg else palette.card,
+            .triackFocusRing(shape = shape, ringColor = palette.accent)
+            .triackLiquidGlass(
+                shape = shape,
+                variant = LiquidGlassVariant.ACTION_PILL,
+                accentTint = if (selected) palette.activePillBg else null,
+                elevation = if (selected) 5.dp else 1.dp,
             )
-            .let { mod ->
-                if (selected) {
-                    mod
-                } else {
-                    mod.hairlineBorder(shape = shape, color = palette.border)
-                }
-            }
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,

@@ -52,6 +52,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
+import com.triack.app.core.designsystem.components.LiquidGlassPillButton
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
@@ -80,7 +83,9 @@ fun PrecisionStepperSheet(
     onUpdateRating: (Float?) -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val maxUnit = bundle.effectiveTotalUnits ?: maxOf(bundle.status.currentUnit + 100, 999)
@@ -130,7 +135,7 @@ fun PrecisionStepperSheet(
 
             TonalPanel(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = TriackShapes.HeroCorner,
+                cornerRadius = shapes.heroCorner,
                 containerColor = palette.card,
             ) {
                 Column(
@@ -161,10 +166,12 @@ fun PrecisionStepperSheet(
                                 ) {
                                     if (draftUnit > 0) {
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.STEP)
                                         draftUnit -= 1
                                         directInput = draftUnit.toString()
                                     } else {
                                         haptics.reject()
+                                        sound.play(TriackSoundEffect.REJECT)
                                     }
                                 },
                             contentAlignment = Alignment.Center,
@@ -202,10 +209,12 @@ fun PrecisionStepperSheet(
                                 ) {
                                     if (draftUnit < maxUnit) {
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.STEP)
                                         draftUnit += 1
                                         directInput = draftUnit.toString()
                                     } else {
                                         haptics.reject()
+                                        sound.play(TriackSoundEffect.REJECT)
                                     }
                                 },
                             contentAlignment = Alignment.Center,
@@ -220,6 +229,7 @@ fun PrecisionStepperSheet(
                             val rounded = raw.roundToInt().coerceIn(0, maxUnit)
                             if (rounded != draftUnit) {
                                 haptics.tick()
+                                sound.play(TriackSoundEffect.STEP)
                                 draftUnit = rounded
                                 directInput = rounded.toString()
                             }
@@ -269,10 +279,10 @@ fun PrecisionStepperSheet(
                             .weight(1f)
                             .defaultMinSize(minHeight = 46.dp)
                             .triackPressScale(interaction)
-                            .triackFocusRing(shape = TriackShapes.ControlShape)
-                            .clip(TriackShapes.ControlShape)
+                            .triackFocusRing(shape = shapes.controlShape)
+                            .clip(shapes.controlShape)
                             .background(palette.card)
-                            .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
+                            .hairlineBorder(shape = shapes.controlShape, color = palette.border)
                             .clickable(
                                 interactionSource = interaction,
                                 indication = LocalIndication.current,
@@ -280,6 +290,7 @@ fun PrecisionStepperSheet(
                                 onClickLabel = "Add $jump",
                             ) {
                                 haptics.tick()
+                                sound.play(TriackSoundEffect.STEP)
                                 draftUnit = (draftUnit + jump).coerceAtMost(maxUnit)
                                 directInput = draftUnit.toString()
                             }
@@ -327,6 +338,7 @@ fun PrecisionStepperSheet(
                                     onClickLabel = "Set status ${stateOption.displayName}",
                                 ) {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onSelectState(stateOption)
                                 }
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -369,6 +381,7 @@ fun PrecisionStepperSheet(
                         val snapped = (raw * 2f).roundToInt() / 2f
                         if (snapped != draftRating) {
                             haptics.tick()
+                            sound.play(TriackSoundEffect.STEP)
                             draftRating = snapped
                         }
                     },
@@ -384,31 +397,16 @@ fun PrecisionStepperSheet(
                 )
             }
 
-            val commitInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp)
-                    .triackPressScale(commitInteraction)
-                    .triackFocusRing(shape = TriackShapes.PillShape)
-                    .clip(TriackShapes.PillShape)
-                    .background(palette.activePillBg)
-                    .clickable(
-                        interactionSource = commitInteraction,
-                        indication = LocalIndication.current,
-                        role = Role.Button,
-                    ) {
-                        haptics.confirm()
-                        onApplyProgress(draftUnit, draftSeason)
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Save Progress",
-                    style = TriackTypography.ButtonLabel,
-                    color = palette.activePillContent,
-                )
-            }
+            LiquidGlassPillButton(
+                label = "Save Progress",
+                emphasized = true,
+                soundEffect = TriackSoundEffect.COMPLETE,
+                onClick = {
+                    haptics.confirm()
+                    onApplyProgress(draftUnit, draftSeason)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
         }

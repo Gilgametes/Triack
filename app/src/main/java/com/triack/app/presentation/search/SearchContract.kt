@@ -41,11 +41,11 @@ enum class MissingCategoryCredential(
 ) {
     TMDB(
         message = "Connect your free TMDB key to search this category",
-        actionLabel = "Open Vault Settings",
+        actionLabel = "Connect Account",
     ),
     METRON(
         message = "Connect your free Metron key to search this category",
-        actionLabel = "Open Vault Settings",
+        actionLabel = "Connect Account",
     ),
 }
 
@@ -56,6 +56,10 @@ data class SearchUiState(
     val selectedCategory: SearchMediaCategory = SearchMediaCategory.ALL,
     val allResults: ImmutableList<UnifiedSearchResult> = persistentListOf(),
     val visibleResults: ImmutableList<UnifiedSearchResult> = persistentListOf(),
+    val currentPage: Int = 1,
+    val isLoadingMore: Boolean = false,
+    val hasMoreResults: Boolean = false,
+    val loadMoreError: String? = null,
     val missingCategoryPrompt: MissingCategoryCredential? = null,
     val importedMediaIds: ImmutableSet<String> = persistentSetOf(),
     val credentials: ApiCredentialsSnapshot = ApiCredentialsSnapshot(),
@@ -65,6 +69,7 @@ sealed interface SearchIntent {
     data class QueryChanged(val query: String) : SearchIntent
     data object SubmitSearch : SearchIntent
     data object ClearQuery : SearchIntent
+    data object LoadNextPage : SearchIntent
     data class SelectCategory(val category: SearchMediaCategory) : SearchIntent
     data class ImportAndOpenMedia(val result: UnifiedSearchResult) : SearchIntent
     data object OpenVaultSettings : SearchIntent

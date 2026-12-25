@@ -1,6 +1,8 @@
 package com.triack.app.data.repository
 
 import com.apollographql.apollo.ApolloClient
+import com.apollographql.apollo.api.Optional
+import com.triack.app.BuildConfig
 import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.core.di.IoDispatcher
 import com.triack.app.data.local.dao.SearchCacheDao
@@ -22,8 +24,10 @@ import com.triack.app.domain.model.TrackingState
 import com.triack.app.domain.model.UnifiedSearchBundle
 import com.triack.app.domain.model.UnifiedSearchResult
 import com.triack.app.domain.repository.MediaTrackingRepository
+import com.triack.app.domain.repository.SearchPageResult
 import com.triack.app.domain.repository.UnifiedSearchRepository
 import com.triack.app.domain.security.SecureKeyStore
+import com.triack.app.presentation.search.SearchMediaCategory
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -37,6 +41,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -53,6 +58,9 @@ class MultiSourceSearchRepository @Inject constructor(
     private val json: Json,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : UnifiedSearchRepository {
+
+    private fun hasEffectiveTmdbKey(): Boolean =
+        secureKeyStore.credentialsFlow.value.hasTmdbKey || BuildConfig.TMDB_API_KEY.isNotBlank()
 
     override fun searchAllSources(query: String): Flow<UnifiedSearchBundle> = flow {
         val trimmed = query.trim()
@@ -83,7 +91,7 @@ class MultiSourceSearchRepository @Inject constructor(
                     hasCredentials = true,
                     missingMessage = "",
                 ) {
-                    queryAniList(trimmed)
+                    queryAniList(trimmed, page = 1)
                 }
             }
 
@@ -93,10 +101,10 @@ class MultiSourceSearchRepository @Inject constructor(
                     sectionTitle = "Movies & Television",
                     normalizedQuery = normalized,
                     nowEpochMillis = now,
-                    hasCredentials = credentials.hasTmdbKey,
+                    hasCredentials = hasEffectiveTmdbKey(),
                     missingMessage = "Connect your free TMDB key to search this category.",
                 ) {
-                    queryTmdb(trimmed)
+                    queryTmdb(trimmed, page = 1)
                 }
             }
 
@@ -109,7 +117,7 @@ class MultiSourceSearchRepository @Inject constructor(
                     hasCredentials = credentials.hasMetronCredentials,
                     missingMessage = "Connect your free Metron key to search this category.",
                 ) {
-                    queryMetron(trimmed)
+                    queryMetron(trimmed, page = 1)
                 }
             }
 
@@ -122,7 +130,7 @@ class MultiSourceSearchRepository @Inject constructor(
                     hasCredentials = true,
                     missingMessage = "",
                 ) {
-                    queryOpenLibrary(trimmed)
+                    queryOpenLibrary(trimmed, page = 1)
                 }
             }
 
@@ -135,7 +143,7 @@ class MultiSourceSearchRepository @Inject constructor(
                     hasCredentials = credentials.hasGoogleBooksKey,
                     missingMessage = "",
                 ) {
-                    queryGoogleBooks(trimmed)
+                    queryGoogleBooks(trimmed, page = 1)
                 }
             }
 
@@ -161,6 +169,110 @@ class MultiSourceSearchRepository @Inject constructor(
             ),
         )
     }.flowOn(ioDispatcher)
+
+    override suspend fun searchCategoryPage(
+        query: String,
+        category: SearchMediaCategory,
+        page: Int,
+    ): Result<SearchPageResult> = withContext(ioDispatcher) {
+        val trimmed = query.trim()
+        val safePage = page.coerceAtLeast(1)
+        if (trimmed.length < 2) {
+            return@withContext Result.success(SearchPageResult(page = safePage, hasMore = false))
+        }
+
+        val normalized = "${trimmed.lowercase(Locale.US)}:p$safePage"
+        val now = System.currentTimeMillis()
+        val credentials = secureKeyStore.credentialsFlow.value
+
+        runSuspendCatching {
+            val needAniList = category in setOf(
+                SearchMediaCategory.ALL,
+                SearchMediaCategory.ANIME,
+                SearchMediaCategory.MANGA,
+                SearchMediaCategory.DONGHUA,
+            )
+            val needTmdb = hasEffectiveTmdbKey() && category in setOf(
+                SearchMediaCategory.ALL,
+                SearchMediaCategory.MOVIES,
+                SearchMediaCategory.TV,
+            )
+            val needMetron = credentials.hasMetronCredentials && category in setOf(
+                SearchMediaCategory.ALL,
+                SearchMediaCategory.COMICS,
+            )
+            val needBooks = category in setOf(
+                SearchMediaCategory.ALL,
+                SearchMediaCategory.BOOKS,
+            )
+
+            val fetched = coroutineScope {
+                val aniTask = if (needAniList) {
+                    async {
+                        runSuspendCatching {
+                            queryAniListPage(trimmed, safePage)
+                        }.getOrDefault(PagedResults(emptyList(), false))
+                    }
+                } else null
+
+                val tmdbTask = if (needTmdb) {
+                    async {
+                        runSuspendCatching {
+                            queryTmdbPage(trimmed, safePage)
+                        }.getOrDefault(PagedResults(emptyList(), false))
+                    }
+                } else null
+
+                val metronTask = if (needMetron) {
+                    async {
+                        runSuspendCatching {
+                            queryMetronPage(trimmed, safePage)
+                        }.getOrDefault(PagedResults(emptyList(), false))
+                    }
+                } else null
+
+                val olTask = if (needBooks) {
+                    async {
+                        runSuspendCatching {
+                            val list = queryOpenLibrary(trimmed, safePage)
+                            PagedResults(list, list.size >= 15)
+                        }.getOrDefault(PagedResults(emptyList(), false))
+                    }
+                } else null
+
+                val googleTask = if (needBooks && credentials.hasGoogleBooksKey) {
+                    async {
+                        runSuspendCatching {
+                            val list = queryGoogleBooks(trimmed, safePage)
+                            PagedResults(list, list.size >= 12)
+                        }.getOrDefault(PagedResults(emptyList(), false))
+                    }
+                } else null
+
+                listOfNotNull(
+                    aniTask?.await(),
+                    tmdbTask?.await(),
+                    metronTask?.await(),
+                    olTask?.await(),
+                    googleTask?.await(),
+                )
+            }
+
+            val allCandidates = fetched.flatMap { it.items }
+            val filtered = if (category == SearchMediaCategory.ALL) {
+                allCandidates
+            } else {
+                allCandidates.filter { category.matches(it.mediaType) }
+            }
+            val unified = MediaNormalizer.deduplicateAndRank(query = trimmed, candidates = filtered)
+            val hasMore = fetched.any { it.hasMore } && allCandidates.isNotEmpty()
+            SearchPageResult(
+                items = unified,
+                page = safePage,
+                hasMore = hasMore,
+            )
+        }
+    }
 
     override suspend fun importSearchResult(result: UnifiedSearchResult): MediaItem =
         mediaTrackingRepository.saveOrImportMedia(
@@ -236,9 +348,17 @@ class MultiSourceSearchRepository @Inject constructor(
         }
     }
 
-    private suspend fun queryAniList(query: String): List<UnifiedSearchResult> {
+    private suspend fun queryAniList(query: String, page: Int): List<UnifiedSearchResult> =
+        queryAniListPage(query, page).items
+
+    private suspend fun queryAniListPage(query: String, page: Int): PagedResults {
+        val perPage = 15
         val response = apolloClient.query(
-            SearchAniListMediaQuery(search = query, perPage = 12),
+            SearchAniListMediaQuery(
+                search = query,
+                page = Optional.present(page),
+                perPage = perPage,
+            ),
         ).execute()
 
         if (response.hasErrors() && response.data == null) {
@@ -247,7 +367,8 @@ class MultiSourceSearchRepository @Inject constructor(
         }
 
         val mediaList = response.data?.Page?.media.orEmpty().filterNotNull()
-        return mediaList.map { media ->
+        val hasNext = response.data?.Page?.pageInfo?.hasNextPage ?: (mediaList.size >= perPage)
+        val mapped = mediaList.map { media ->
             val resolvedType = when {
                 media.type == AniListMediaType.ANIME &&
                     media.countryOfOrigin.equals("CN", ignoreCase = true) -> MediaType.DONGHUA
@@ -292,13 +413,17 @@ class MultiSourceSearchRepository @Inject constructor(
                 popularityScore = (media.averageScore ?: 65).toDouble() * 3.0,
             )
         }
+        return PagedResults(items = mapped, hasMore = hasNext)
     }
 
-    private suspend fun queryTmdb(query: String): List<UnifiedSearchResult> {
-        val response = tmdbApiService.searchMulti(query = query)
-        return response.results
+    private suspend fun queryTmdb(query: String, page: Int): List<UnifiedSearchResult> =
+        queryTmdbPage(query, page).items
+
+    private suspend fun queryTmdbPage(query: String, page: Int): PagedResults {
+        val response = tmdbApiService.searchMulti(query = query, page = page)
+        val mapped = response.results
             .filter { it.mediaType == "movie" || it.mediaType == "tv" }
-            .take(15)
+            .take(18)
             .map { dto ->
                 val isMovie = dto.mediaType == "movie"
                 val type = if (isMovie) MediaType.MOVIE else MediaType.TV
@@ -329,11 +454,18 @@ class MultiSourceSearchRepository @Inject constructor(
                     popularityScore = dto.popularity ?: ((dto.voteCount ?: 0) * 0.1),
                 )
             }
+        return PagedResults(
+            items = mapped,
+            hasMore = page < response.totalPages && response.results.isNotEmpty(),
+        )
     }
 
-    private suspend fun queryMetron(query: String): List<UnifiedSearchResult> {
-        val response = metronApiService.searchSeries(name = query)
-        return response.results.take(12).map { dto ->
+    private suspend fun queryMetron(query: String, page: Int): List<UnifiedSearchResult> =
+        queryMetronPage(query, page).items
+
+    private suspend fun queryMetronPage(query: String, page: Int): PagedResults {
+        val response = metronApiService.searchSeries(name = query, page = page)
+        val mapped = response.results.take(15).map { dto ->
             UnifiedSearchResult(
                 id = "metron_comic_${dto.id}",
                 externalId = dto.id.toString(),
@@ -350,10 +482,14 @@ class MultiSourceSearchRepository @Inject constructor(
                 popularityScore = (dto.issueCount ?: 1).coerceAtMost(200).toDouble(),
             )
         }
+        return PagedResults(
+            items = mapped,
+            hasMore = !response.next.isNullOrBlank(),
+        )
     }
 
-    private suspend fun queryOpenLibrary(query: String): List<UnifiedSearchResult> {
-        val response = openLibraryApiService.searchBooks(query = query, limit = 15)
+    private suspend fun queryOpenLibrary(query: String, page: Int): List<UnifiedSearchResult> {
+        val response = openLibraryApiService.searchBooks(query = query, limit = 15, page = page)
         return response.docs
             .filter { it.title.isNotBlank() }
             .take(15)
@@ -386,8 +522,12 @@ class MultiSourceSearchRepository @Inject constructor(
             }
     }
 
-    private suspend fun queryGoogleBooks(query: String): List<UnifiedSearchResult> {
-        val response = googleBooksApiService.searchVolumes(query = query, maxResults = 12)
+    private suspend fun queryGoogleBooks(query: String, page: Int): List<UnifiedSearchResult> {
+        val response = googleBooksApiService.searchVolumes(
+            query = query,
+            maxResults = 12,
+            startIndex = (page - 1).coerceAtLeast(0) * 12,
+        )
         return response.items.mapNotNull { volume ->
             val info = volume.volumeInfo ?: return@mapNotNull null
             val rawCover = info.imageLinks?.thumbnail ?: info.imageLinks?.smallThumbnail
@@ -418,6 +558,11 @@ class MultiSourceSearchRepository @Inject constructor(
             )
         }
     }
+
+    private data class PagedResults(
+        val items: List<UnifiedSearchResult>,
+        val hasMore: Boolean,
+    )
 
     private suspend fun persistToCache(
         cacheKey: String,

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -49,6 +51,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -64,16 +67,20 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
 import com.triack.app.core.designsystem.components.EditorialRevealItem
+import com.triack.app.core.designsystem.components.LiquidGlassPillButton
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
-import com.triack.app.core.designsystem.theme.TriackColors
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
@@ -121,7 +128,51 @@ fun HomeScreen(
     onIntent: (HomeIntent) -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
+    val customization = TriackThemeTokens.customization
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
+    val gridColumns = customization.gridColumnCount.coerceIn(2, 4)
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(uiState.selectedCategory) {
+        if (listState.firstVisibleItemIndex > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    val shouldLoadMore by remember(
+        uiState.selectedCategory,
+        uiState.popularGrid.size,
+        uiState.isLoading,
+        uiState.isLoadingMore,
+        uiState.hasMoreCatalog,
+        uiState.loadMoreError,
+    ) {
+        derivedStateOf {
+            if (
+                uiState.isLoading ||
+                uiState.isLoadingMore ||
+                !uiState.hasMoreCatalog ||
+                uiState.loadMoreError != null
+            ) {
+                false
+            } else if (uiState.popularGrid.isEmpty() && uiState.topTenHero.isEmpty()) {
+                false
+            } else {
+                val layoutInfo = listState.layoutInfo
+                val totalItems = layoutInfo.totalItemsCount
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                totalItems > 0 && lastVisible >= totalItems - 3
+            }
+        }
+    }
+
+    LaunchedEffect(shouldLoadMore) {
+        if (shouldLoadMore) {
+            onIntent(HomeIntent.LoadNextPage)
+        }
+    }
 
     Scaffold(
         containerColor = palette.canvas,
@@ -131,9 +182,10 @@ fun HomeScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
-                        .clip(TriackShapes.CardShape)
-                        .background(palette.elevated)
-                        .hairlineBorder(shape = TriackShapes.CardShape, color = palette.border)
+                        .triackLiquidGlass(
+                            shape = shapes.cardShape,
+                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                        )
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     Text(
@@ -146,10 +198,11 @@ fun HomeScreen(
         },
     ) { _ ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.canvas),
-            contentPadding = PaddingValues(bottom = 120.dp),
+            contentPadding = PaddingValues(bottom = 128.dp),
         ) {
             item(key = "home_top_bar", contentType = "home_top_bar") {
                 Column(
@@ -175,12 +228,14 @@ fun HomeScreen(
                                     val entries = HomeDiscoveryCategory.entries
                                     val prev = (uiState.selectedCategory.ordinal - 1 + entries.size) % entries.size
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(HomeIntent.SelectCategory(entries[prev]))
                                 },
                                 onNext = {
                                     val entries = HomeDiscoveryCategory.entries
                                     val next = (uiState.selectedCategory.ordinal + 1) % entries.size
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(HomeIntent.SelectCategory(entries[next]))
                                 },
                             )
@@ -193,6 +248,7 @@ fun HomeScreen(
                                 selected = uiState.selectedCategory == category,
                                 onClick = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(HomeIntent.SelectCategory(category))
                                 },
                             )
@@ -215,7 +271,7 @@ fun HomeScreen(
                                 .height(390.dp),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            repeat(3) {
+                            repeat(gridColumns) {
                                 ShimmerSkeletonCard(
                                     modifier = Modifier
                                         .weight(1f)
@@ -232,7 +288,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp),
-                        cornerRadius = TriackShapes.HeroCorner,
+                        cornerRadius = shapes.heroCorner,
                     ) {
                         Column(
                             modifier = Modifier
@@ -250,31 +306,14 @@ fun HomeScreen(
                                 style = TriackTypography.Body,
                                 color = palette.textSecondary,
                             )
-                            val vaultBtnInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .triackPressScale(vaultBtnInteraction)
-                                    .triackFocusRing(shape = TriackShapes.PillShape)
-                                    .clip(TriackShapes.PillShape)
-                                    .background(palette.activePillBg)
-                                    .clickable(
-                                        interactionSource = vaultBtnInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                    ) {
-                                        haptics.tick()
-                                        onIntent(HomeIntent.OpenVaultSettings)
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = prompt.actionLabel,
-                                    style = TriackTypography.ButtonLabel,
-                                    color = palette.activePillContent,
-                                )
-                            }
+                            LiquidGlassPillButton(
+                                label = prompt.actionLabel,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.tick()
+                                    onIntent(HomeIntent.OpenVaultSettings)
+                                },
+                            )
                         }
                     }
                 }
@@ -284,7 +323,7 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp, vertical = 12.dp),
-                        cornerRadius = TriackShapes.HeroCorner,
+                        cornerRadius = shapes.heroCorner,
                     ) {
                         Column(
                             modifier = Modifier
@@ -302,31 +341,15 @@ fun HomeScreen(
                                 style = TriackTypography.BodyCompact,
                                 color = palette.textSecondary,
                             )
-                            val retryInteraction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .triackPressScale(retryInteraction)
-                                    .triackFocusRing(shape = TriackShapes.PillShape)
-                                    .clip(TriackShapes.PillShape)
-                                    .background(palette.activePillBg)
-                                    .clickable(
-                                        interactionSource = retryInteraction,
-                                        indication = LocalIndication.current,
-                                        role = Role.Button,
-                                    ) {
-                                        haptics.tick()
-                                        onIntent(HomeIntent.RefreshFeed)
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "Retry",
-                                    style = TriackTypography.ButtonLabel,
-                                    color = palette.activePillContent,
-                                )
-                            }
+                            LiquidGlassPillButton(
+                                label = "Retry",
+                                leadingIcon = Icons.Rounded.Refresh,
+                                emphasized = true,
+                                onClick = {
+                                    haptics.tick()
+                                    onIntent(HomeIntent.RefreshFeed)
+                                },
+                            )
                         }
                     }
                 }
@@ -336,7 +359,10 @@ fun HomeScreen(
                         TopTenHeroCarousel(
                             items = uiState.topTenHero,
                             importedMediaIds = uiState.importedMediaIds,
-                            onOpenDetail = { onIntent(HomeIntent.OpenItemDetail(it)) },
+                            onOpenDetail = {
+                                sound.play(TriackSoundEffect.CLICK)
+                                onIntent(HomeIntent.OpenItemDetail(it))
+                            },
                             onToggleTrack = { onIntent(HomeIntent.QuickTrackItem(it)) },
                         )
                     }
@@ -368,7 +394,10 @@ fun HomeScreen(
                                 ) { item ->
                                     DiscoveryRailPosterCard(
                                         item = item,
-                                        onClick = { onIntent(HomeIntent.OpenItemDetail(item)) },
+                                        onClick = {
+                                            sound.play(TriackSoundEffect.CLICK)
+                                            onIntent(HomeIntent.OpenItemDetail(item))
+                                        },
                                     )
                                 }
                             }
@@ -378,45 +407,137 @@ fun HomeScreen(
 
                 if (uiState.popularGrid.isNotEmpty()) {
                     item(key = "home_popular_header", contentType = "popular_header") {
-                        Text(
-                            text = "Popular & Top Rated",
-                            style = TriackTypography.SectionTitle,
-                            color = palette.textPrimary,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 12.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Explore ${uiState.selectedCategory.label}",
+                                style = TriackTypography.SectionTitle,
+                                color = palette.textPrimary,
+                            )
+                            Text(
+                                text = formatTabularText("${uiState.popularGrid.size}+ titles"),
+                                style = TriackTypography.NumericMeta,
+                                color = palette.textSecondary,
+                            )
+                        }
                     }
 
                     val heroIds = uiState.topTenHero.mapTo(hashSetOf()) { it.id }
-                    val rows = (uiState.popularGrid.size + 2) / 3
+                    val rows = (uiState.popularGrid.size + gridColumns - 1) / gridColumns
                     items(
                         count = rows,
-                        key = { "pop_row_$it" },
+                        key = { "pop_row_${gridColumns}_$it" },
                         contentType = { "popular_grid_row" },
                     ) { rowIndex ->
-                        val startIdx = rowIndex * 3
+                        val startIdx = rowIndex * gridColumns
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            for (col in 0 until 3) {
+                            for (col in 0 until gridColumns) {
                                 val item = uiState.popularGrid.getOrNull(startIdx + col)
                                 if (item != null) {
                                     EditorialRevealItem(
-                                        index = startIdx + col,
+                                        index = (startIdx + col).coerceAtMost(8),
                                         key = uiState.selectedCategory,
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         DiscoveryGridPosterCard(
                                             item = item,
-                                            sharedPosterKey = if (item.id !in heroIds) "poster_${item.id}" else null,
-                                            onClick = { onIntent(HomeIntent.OpenItemDetail(item)) },
+                                            sharedPosterKey = if (item.id !in heroIds && startIdx + col < 15) {
+                                                "poster_${item.id}"
+                                            } else {
+                                                null
+                                            },
+                                            onClick = {
+                                                sound.play(TriackSoundEffect.CLICK)
+                                                onIntent(HomeIntent.OpenItemDetail(item))
+                                            },
                                         )
                                     }
                                 } else {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Infinite Browse Footer
+                when {
+                    uiState.isLoadingMore -> {
+                        item(key = "home_loading_more", contentType = "loading_more") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                repeat(gridColumns) {
+                                    ShimmerSkeletonCard(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .aspectRatio(2f / 3f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    uiState.loadMoreError != null -> {
+                        item(key = "home_load_more_error", contentType = "load_more_error") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                LiquidGlassPillButton(
+                                    label = "Retry loading more",
+                                    leadingIcon = Icons.Rounded.Refresh,
+                                    onClick = { onIntent(HomeIntent.LoadNextPage) },
+                                )
+                            }
+                        }
+                    }
+
+                    uiState.hasMoreCatalog && uiState.popularGrid.isNotEmpty() -> {
+                        item(key = "home_load_more_pill", contentType = "load_more_pill") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                LiquidGlassPillButton(
+                                    label = "Browse More",
+                                    onClick = { onIntent(HomeIntent.LoadNextPage) },
+                                )
+                            }
+                        }
+                    }
+
+                    !uiState.hasMoreCatalog && uiState.popularGrid.isNotEmpty() -> {
+                        item(key = "home_catalog_end", contentType = "catalog_end") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "End of ${uiState.selectedCategory.label} catalog",
+                                    style = TriackTypography.NumericMeta,
+                                    color = palette.textTertiary,
+                                )
                             }
                         }
                     }
@@ -514,11 +635,14 @@ private fun HeroCarouselCard(
     modifier: Modifier = Modifier,
     sharedPosterKey: String? = null,
 ) {
+    val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(shapes.heroCorner + 4.dp)
     val cardInteraction = remember { MutableInteractionSource() }
     val artworkModel = item.backdropUrl ?: item.posterUrl
     val imageFailed = remember(artworkModel) { androidx.compose.runtime.mutableStateOf(false) }
@@ -539,10 +663,10 @@ private fun HeroCarouselCard(
                 }
             }
             .triackPressScale(cardInteraction)
-            .triackFocusRing(shape = shape)
+            .triackFocusRing(shape = shape, ringColor = palette.accent)
             .clip(shape)
-            .background(TriackColors.ElevatedSurface)
-            .hairlineBorder(shape = shape, color = Color.White.copy(alpha = 0.12f))
+            .background(palette.elevated)
+            .hairlineBorder(shape = shape, color = Color.White.copy(alpha = 0.14f))
             .clickable(
                 interactionSource = cardInteraction,
                 indication = LocalIndication.current,
@@ -564,6 +688,7 @@ private fun HeroCarouselCard(
                 mediaType = item.mediaType,
                 posterUrl = null,
                 showFallbackMetadata = false,
+                cornerRadius = shapes.heroCorner + 4.dp,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -581,7 +706,7 @@ private fun HeroCarouselCard(
                 ),
         )
 
-        // Top row: Doto #01..#10 rank badge + rating badge
+        // Top row: Doto #01..#10 rank badge + rating badge in Liquid Glass capsules
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -592,9 +717,12 @@ private fun HeroCarouselCard(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(TriackShapes.PillShape)
-                    .background(Color(0xBD101010))
-                    .hairlineBorder(shape = TriackShapes.PillShape, color = Color.White.copy(alpha = 0.16f))
+                    .triackLiquidGlass(
+                        shape = TriackShapes.PillShape,
+                        variant = LiquidGlassVariant.ACTION_PILL,
+                        accentTint = Color(0xA8121216),
+                        elevation = 4.dp,
+                    )
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
@@ -607,9 +735,12 @@ private fun HeroCarouselCard(
             item.averageRating?.let { rating ->
                 Box(
                     modifier = Modifier
-                        .clip(TriackShapes.PillShape)
-                        .background(Color(0xBD101010))
-                        .hairlineBorder(shape = TriackShapes.PillShape, color = Color.White.copy(alpha = 0.14f))
+                        .triackLiquidGlass(
+                            shape = TriackShapes.PillShape,
+                            variant = LiquidGlassVariant.ACTION_PILL,
+                            accentTint = Color(0xA8121216),
+                            elevation = 4.dp,
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Row(
@@ -619,7 +750,7 @@ private fun HeroCarouselCard(
                         Icon(
                             imageVector = Icons.Rounded.Star,
                             contentDescription = null,
-                            tint = TriackColors.SignatureVolt,
+                            tint = palette.accent,
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
@@ -632,7 +763,7 @@ private fun HeroCarouselCard(
             }
         }
 
-        // Bottom overlay: genre/year chips, title, subtitle, frosted Track button
+        // Bottom overlay: genre/year chips, title, subtitle, Liquid Glass Track pill
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -650,13 +781,13 @@ private fun HeroCarouselCard(
                         Box(
                             modifier = Modifier
                                 .clip(TriackShapes.PillShape)
-                                .background(Color.White.copy(alpha = 0.12f))
+                                .background(Color.White.copy(alpha = 0.14f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
                                 text = tag,
                                 style = TriackTypography.NumericMeta,
-                                color = Color.White.copy(alpha = 0.92f),
+                                color = Color.White.copy(alpha = 0.94f),
                                 maxLines = 1,
                             )
                         }
@@ -706,14 +837,12 @@ private fun HeroCarouselCard(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 48.dp)
                         .triackPressScale(toggleInteraction)
-                        .triackFocusRing(shape = TriackShapes.PillShape)
-                        .clip(TriackShapes.PillShape)
-                        .background(
-                            if (isTracked) Color(0xCC181818) else Color.White,
-                        )
-                        .hairlineBorder(
+                        .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+                        .triackLiquidGlass(
                             shape = TriackShapes.PillShape,
-                            color = if (isTracked) Color.White.copy(alpha = 0.20f) else Color.Transparent,
+                            variant = LiquidGlassVariant.ACTION_PILL,
+                            accentTint = if (isTracked) Color(0xBD18181D) else Color(0xF5FFFFFF),
+                            elevation = 8.dp,
                         )
                         .clickable(
                             interactionSource = toggleInteraction,
@@ -721,6 +850,7 @@ private fun HeroCarouselCard(
                             role = Role.Button,
                         ) {
                             haptics.confirm()
+                            sound.play(if (isTracked) TriackSoundEffect.TOGGLE_OFF else TriackSoundEffect.COMPLETE)
                             onToggleTrack()
                         }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -750,7 +880,7 @@ private fun HeroCarouselCard(
                             Icon(
                                 imageVector = if (tracked) Icons.Rounded.Check else Icons.Rounded.Add,
                                 contentDescription = null,
-                                tint = if (tracked) TriackColors.SignatureVolt else Color(0xFF0A0A0A),
+                                tint = if (tracked) palette.accent else Color(0xFF0A0A0A),
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
@@ -772,8 +902,9 @@ private fun DiscoveryRailPosterCard(
     onClick: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val interaction = remember { MutableInteractionSource() }
-    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
+    val posterShape = shapes.posterShape
     Column(
         modifier = Modifier
             .width(122.dp)
@@ -794,7 +925,7 @@ private fun DiscoveryRailPosterCard(
             posterUrl = item.posterUrl,
             releaseYear = item.releaseYear,
             creatorOrStudio = MediaNormalizer.sanitizeCreator(item.creatorOrStudio),
-            cornerRadius = TriackShapes.PosterCorner,
+            cornerRadius = shapes.posterCorner,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f),
@@ -826,11 +957,12 @@ private fun DiscoveryGridPosterCard(
     sharedPosterKey: String? = null,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val reducedMotion = LocalReducedMotion.current
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
     val interaction = remember { MutableInteractionSource() }
-    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
+    val posterShape = shapes.posterShape
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -852,7 +984,7 @@ private fun DiscoveryGridPosterCard(
             releaseYear = item.releaseYear,
             creatorOrStudio = MediaNormalizer.sanitizeCreator(item.creatorOrStudio),
             compactFallback = true,
-            cornerRadius = TriackShapes.PosterCorner,
+            cornerRadius = shapes.posterCorner,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
@@ -901,12 +1033,13 @@ private fun HomeCategoryPill(
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .triackPressScale(interaction)
-            .triackFocusRing(shape = TriackShapes.PillShape)
-            .clip(TriackShapes.PillShape)
-            .background(if (selected) palette.activePillBg else palette.card)
-            .let { mod ->
-                if (selected) mod else mod.hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
-            }
+            .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+            .triackLiquidGlass(
+                shape = TriackShapes.PillShape,
+                variant = LiquidGlassVariant.ACTION_PILL,
+                accentTint = if (selected) palette.activePillBg else null,
+                elevation = if (selected) 6.dp else 1.dp,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,

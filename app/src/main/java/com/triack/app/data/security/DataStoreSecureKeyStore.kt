@@ -129,6 +129,8 @@ class DataStoreSecureKeyStore @Inject constructor(
 
         return ApiCredentialsSnapshot(
             tmdbApiKey = decryptKey(VaultKey.TMDB_API_KEY),
+            tmdbSessionId = decryptKey(VaultKey.TMDB_SESSION_ID),
+            tmdbAccountUsername = decryptKey(VaultKey.TMDB_ACCOUNT_USERNAME),
             aniListAccessToken = decryptKey(VaultKey.ANILIST_ACCESS_TOKEN),
             aniListClientId = decryptKey(VaultKey.ANILIST_CLIENT_ID),
             metronUsername = decryptKey(VaultKey.METRON_USERNAME),
@@ -145,6 +147,8 @@ class DataStoreSecureKeyStore @Inject constructor(
     private fun valueFromSnapshot(snapshot: ApiCredentialsSnapshot, key: VaultKey): String? =
         when (key) {
             VaultKey.TMDB_API_KEY -> snapshot.tmdbApiKey
+            VaultKey.TMDB_SESSION_ID -> snapshot.tmdbSessionId
+            VaultKey.TMDB_ACCOUNT_USERNAME -> snapshot.tmdbAccountUsername
             VaultKey.ANILIST_ACCESS_TOKEN -> snapshot.aniListAccessToken
             VaultKey.ANILIST_CLIENT_ID -> snapshot.aniListClientId
             VaultKey.METRON_USERNAME -> snapshot.metronUsername

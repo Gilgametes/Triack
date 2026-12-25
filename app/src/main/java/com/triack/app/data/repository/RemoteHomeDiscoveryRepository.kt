@@ -2,6 +2,7 @@ package com.triack.app.data.repository
 
 import com.apollographql.apollo.ApolloClient
 import com.apollographql.apollo.api.Optional
+import com.triack.app.BuildConfig
 import com.triack.app.core.coroutines.runSuspendCatching
 import com.triack.app.core.di.IoDispatcher
 import com.triack.app.data.local.dao.SearchCacheDao
@@ -15,6 +16,7 @@ import com.triack.app.data.remote.books.OpenLibraryApiService
 import com.triack.app.data.remote.metron.MetronApiService
 import com.triack.app.data.remote.tmdb.TmdbApiService
 import com.triack.app.data.remote.tmdb.TmdbSearchResultDto
+import com.triack.app.domain.model.HomeCatalogPage
 import com.triack.app.domain.model.HomeDiscoveryCategory
 import com.triack.app.domain.model.HomeFeedBundle
 import com.triack.app.domain.model.MediaNormalizer
@@ -37,6 +39,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 @Singleton
@@ -52,6 +55,14 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) : HomeDiscoveryRepository {
 
+    private fun hasEffectiveTmdbKey(): Boolean {
+        val creds = secureKeyStore.credentialsFlow.value
+        return creds.hasTmdbKey || BuildConfig.TMDB_API_KEY.isNotBlank()
+    }
+
+    private fun hasEffectiveGoogleBooksKey(): Boolean =
+        secureKeyStore.credentialsFlow.value.hasGoogleBooksKey
+
     override suspend fun loadDiscoveryFeed(
         category: HomeDiscoveryCategory,
         forceRefresh: Boolean,
@@ -59,7 +70,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         val credentials = secureKeyStore.credentialsFlow.value
         val requiredMissing = when (category) {
             HomeDiscoveryCategory.MOVIES, HomeDiscoveryCategory.TV ->
-                if (!credentials.hasTmdbKey) MissingCategoryCredential.TMDB else null
+                if (!hasEffectiveTmdbKey()) MissingCategoryCredential.TMDB else null
             HomeDiscoveryCategory.COMICS ->
                 if (!credentials.hasMetronCredentials) MissingCategoryCredential.METRON else null
             else -> null
@@ -68,6 +79,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         if (requiredMissing != null) {
             return@withContext HomeFeedBundle(
                 category = category,
+                hasMoreCatalog = false,
                 missingCredential = requiredMissing,
             )
         }
@@ -105,7 +117,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
                     countryOfOrigin = "CN",
                 )
                 HomeDiscoveryCategory.COMICS -> fetchMetronComics(category)
-                HomeDiscoveryCategory.BOOKS -> fetchBooks(category, credentials.hasGoogleBooksKey)
+                HomeDiscoveryCategory.BOOKS -> fetchBooks(category, hasEffectiveGoogleBooksKey())
             }
 
             persistFeed(cacheKey = cacheKey, category = category, bundle = bundle, now = now)
@@ -115,30 +127,173 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         } catch (throwable: Throwable) {
             HomeFeedBundle(
                 category = category,
+                hasMoreCatalog = false,
                 errorMessage = throwable.message ?: "Unable to load ${category.label} catalog",
             )
         }
+    }
+
+    override suspend fun loadCatalogPage(
+        category: HomeDiscoveryCategory,
+        page: Int,
+    ): Result<HomeCatalogPage> = withContext(ioDispatcher) {
+        val safePage = page.coerceAtLeast(1)
+        val credentials = secureKeyStore.credentialsFlow.value
+        val locked = when (category) {
+            HomeDiscoveryCategory.MOVIES, HomeDiscoveryCategory.TV -> !hasEffectiveTmdbKey()
+            HomeDiscoveryCategory.COMICS -> !credentials.hasMetronCredentials
+            else -> false
+        }
+        if (locked) {
+            return@withContext Result.success(HomeCatalogPage(page = safePage, hasMore = false))
+        }
+
+        val now = System.currentTimeMillis()
+        val cacheKey = "home_catalog:${category.name}:p$safePage"
+        val cached = runSuspendCatching {
+            searchCacheDao.getFreshEntry(cacheKey = cacheKey, nowEpochMillis = now)
+        }.getOrNull()
+        if (cached != null) {
+            val decoded = decodePage(cached.payloadJson)
+            if (decoded != null) {
+                return@withContext Result.success(
+                    HomeCatalogPage(
+                        items = decoded.items.toImmutableList(),
+                        page = safePage,
+                        hasMore = decoded.hasMore,
+                    ),
+                )
+            }
+        }
+
+        runSuspendCatching {
+            val (items, hasMore) = when (category) {
+                HomeDiscoveryCategory.MOVIES -> {
+                    val resp = tmdbApiService.getPopularMovies(page = safePage)
+                    val mapped = resp.results.map { mapTmdbDto(it, isMovie = true) }
+                    mapped to (safePage < resp.totalPages && mapped.isNotEmpty())
+                }
+                HomeDiscoveryCategory.TV -> {
+                    val resp = tmdbApiService.getPopularTv(page = safePage)
+                    val mapped = resp.results.map { mapTmdbDto(it, isMovie = false) }
+                    mapped to (safePage < resp.totalPages && mapped.isNotEmpty())
+                }
+                HomeDiscoveryCategory.ANIME -> fetchAniListPage(
+                    aniListType = AniListMediaType.ANIME,
+                    countryOfOrigin = null,
+                    page = safePage,
+                )
+                HomeDiscoveryCategory.MANGA -> fetchAniListPage(
+                    aniListType = AniListMediaType.MANGA,
+                    countryOfOrigin = null,
+                    page = safePage,
+                )
+                HomeDiscoveryCategory.DONGHUA -> fetchAniListPage(
+                    aniListType = AniListMediaType.ANIME,
+                    countryOfOrigin = "CN",
+                    page = safePage,
+                )
+                HomeDiscoveryCategory.COMICS -> {
+                    val resp = metronApiService.listPopularSeries(page = safePage + 1)
+                    val mapped = resp.results.map(::mapMetronDto)
+                    mapped to (!resp.next.isNullOrBlank() || mapped.size >= 15)
+                }
+                HomeDiscoveryCategory.BOOKS -> fetchBooksPage(
+                    page = safePage,
+                    hasGoogleBooksKey = hasEffectiveGoogleBooksKey(),
+                )
+            }
+
+            persistPage(cacheKey = cacheKey, category = category, items = items, hasMore = hasMore, now = now)
+            HomeCatalogPage(
+                items = items.toImmutableList(),
+                page = safePage,
+                hasMore = hasMore,
+            )
+        }
+    }
+
+    private suspend fun fetchAniListPage(
+        aniListType: AniListMediaType,
+        countryOfOrigin: String?,
+        page: Int,
+    ): Pair<List<UnifiedSearchResult>, Boolean> {
+        val perPage = 24
+        val resp = apolloClient.query(
+            DiscoverAniListMediaQuery(
+                type = aniListType,
+                countryOfOrigin = if (countryOfOrigin != null) Optional.present(countryOfOrigin) else Optional.absent(),
+                sort = listOf(MediaSort.POPULARITY_DESC),
+                page = Optional.present(page),
+                perPage = perPage,
+            ),
+        ).execute()
+        val items = mapAniListDiscover(resp.data?.Page?.media.orEmpty())
+        val hasNext = resp.data?.Page?.pageInfo?.hasNextPage ?: (items.size >= perPage)
+        return items to hasNext
+    }
+
+    private suspend fun fetchBooksPage(
+        page: Int,
+        hasGoogleBooksKey: Boolean,
+    ): Pair<List<UnifiedSearchResult>, Boolean> = coroutineScope {
+        val queryTerm = when ((page - 1) % 4) {
+            0 -> "subject:fiction"
+            1 -> "subject:fantasy"
+            2 -> "subject:mystery"
+            else -> "subject:science_fiction"
+        }
+        val olPage = ((page - 1) / 4) + 1
+        val olDeferred = async {
+            openLibraryApiService.searchBooks(
+                query = queryTerm,
+                limit = 21,
+                page = olPage,
+            )
+        }
+        val googleDeferred = if (hasGoogleBooksKey) {
+            async {
+                runSuspendCatching {
+                    googleBooksApiService.searchVolumes(
+                        query = queryTerm,
+                        maxResults = 15,
+                        startIndex = (page - 1) * 15,
+                    )
+                }.getOrNull()
+            }
+        } else {
+            null
+        }
+
+        val olBooks = olDeferred.await().docs
+            .filter { it.title.isNotBlank() }
+            .map(::mapOpenLibraryDoc)
+        val googleBooks = googleDeferred?.await()?.items.orEmpty().mapNotNull(::mapGoogleBookVolume)
+        val merged = MediaNormalizer.deduplicateAndRank("", olBooks + googleBooks)
+        val hasMore = merged.isNotEmpty() || olBooks.isNotEmpty()
+        merged to hasMore
     }
 
     private suspend fun fetchTmdbMovies(category: HomeDiscoveryCategory): HomeFeedBundle = coroutineScope {
         val popularDeferred = async { tmdbApiService.getPopularMovies(page = 1) }
         val trendingDeferred = async { tmdbApiService.getTrendingMovies(page = 1) }
 
-        val popular = popularDeferred.await().results.map { mapTmdbDto(it, isMovie = true) }
+        val popularResp = popularDeferred.await()
+        val popular = popularResp.results.map { mapTmdbDto(it, isMovie = true) }
         val trending = trendingDeferred.await().results.map { mapTmdbDto(it, isMovie = true) }
 
         val heroTop10 = popular.take(10).toImmutableList()
         val heroIds = heroTop10.mapTo(HashSet()) { it.id }
         val popularTail = (popular.drop(10) + trending.filterNot { it.id in heroIds })
             .distinctBy { it.id }
-            .take(15)
             .toImmutableList()
 
         HomeFeedBundle(
             category = category,
             topTenHero = heroTop10,
             trendingNow = trending.take(14).toImmutableList(),
-            popularGrid = if (popularTail.isNotEmpty()) popularTail else trending.take(12).toImmutableList(),
+            popularGrid = if (popularTail.isNotEmpty()) popularTail else trending.take(15).toImmutableList(),
+            hasMoreCatalog = popularResp.totalPages > 1 || popular.isNotEmpty(),
         )
     }
 
@@ -146,21 +301,22 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         val popularDeferred = async { tmdbApiService.getPopularTv(page = 1) }
         val trendingDeferred = async { tmdbApiService.getTrendingTv(page = 1) }
 
-        val popular = popularDeferred.await().results.map { mapTmdbDto(it, isMovie = false) }
+        val popularResp = popularDeferred.await()
+        val popular = popularResp.results.map { mapTmdbDto(it, isMovie = false) }
         val trending = trendingDeferred.await().results.map { mapTmdbDto(it, isMovie = false) }
 
         val heroTop10 = popular.take(10).toImmutableList()
         val heroIds = heroTop10.mapTo(HashSet()) { it.id }
         val popularTail = (popular.drop(10) + trending.filterNot { it.id in heroIds })
             .distinctBy { it.id }
-            .take(15)
             .toImmutableList()
 
         HomeFeedBundle(
             category = category,
             topTenHero = heroTop10,
             trendingNow = trending.take(14).toImmutableList(),
-            popularGrid = if (popularTail.isNotEmpty()) popularTail else trending.take(12).toImmutableList(),
+            popularGrid = if (popularTail.isNotEmpty()) popularTail else trending.take(15).toImmutableList(),
+            hasMoreCatalog = popularResp.totalPages > 1 || popular.isNotEmpty(),
         )
     }
 
@@ -175,6 +331,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
                     type = aniListType,
                     countryOfOrigin = if (countryOfOrigin != null) Optional.present(countryOfOrigin) else Optional.absent(),
                     sort = listOf(MediaSort.POPULARITY_DESC),
+                    page = Optional.present(1),
                     perPage = 22,
                 ),
             ).execute()
@@ -185,6 +342,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
                     type = aniListType,
                     countryOfOrigin = if (countryOfOrigin != null) Optional.present(countryOfOrigin) else Optional.absent(),
                     sort = listOf(MediaSort.TRENDING_DESC),
+                    page = Optional.present(1),
                     perPage = 16,
                 ),
             ).execute()
@@ -195,7 +353,8 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
                     type = aniListType,
                     countryOfOrigin = if (countryOfOrigin != null) Optional.present(countryOfOrigin) else Optional.absent(),
                     sort = listOf(MediaSort.SCORE_DESC),
-                    perPage = 15,
+                    page = Optional.present(1),
+                    perPage = 18,
                 ),
             ).execute()
         }
@@ -211,14 +370,16 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         val heroTop10 = popularItems.take(10).toImmutableList()
         val mergedPopularGrid = (popularItems.drop(10) + topRatedItems)
             .distinctBy { it.id }
-            .take(15)
             .toImmutableList()
+
+        val hasNext = popularRes.data?.Page?.pageInfo?.hasNextPage ?: (popularItems.size >= 20)
 
         HomeFeedBundle(
             category = category,
             topTenHero = heroTop10,
             trendingNow = trendingItems.take(14).toImmutableList(),
             popularGrid = if (mergedPopularGrid.isNotEmpty()) mergedPopularGrid else topRatedItems.toImmutableList(),
+            hasMoreCatalog = hasNext,
         )
     }
 
@@ -226,45 +387,18 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         val page1Deferred = async { metronApiService.listPopularSeries(page = 1) }
         val page2Deferred = async { runSuspendCatching { metronApiService.listPopularSeries(page = 2) }.getOrNull() }
 
-        val p1 = page1Deferred.await().results.map { dto ->
-            UnifiedSearchResult(
-                id = "metron_comic_${dto.id}",
-                externalId = dto.id.toString(),
-                source = MediaSource.METRON,
-                mediaType = MediaType.COMIC,
-                title = dto.seriesName,
-                posterUrl = dto.imageUrl,
-                releaseYear = dto.yearBegan,
-                totalUnits = dto.issueCount,
-                totalSeasons = dto.volume ?: 1,
-                unitRuntimeMinutes = 15,
-                genres = persistentListOf("Comics"),
-                creatorOrStudio = MediaNormalizer.sanitizeCreator(dto.publisher?.name),
-            )
-        }
-        val p2 = page2Deferred.await()?.results.orEmpty().map { dto ->
-            UnifiedSearchResult(
-                id = "metron_comic_${dto.id}",
-                externalId = dto.id.toString(),
-                source = MediaSource.METRON,
-                mediaType = MediaType.COMIC,
-                title = dto.seriesName,
-                posterUrl = dto.imageUrl,
-                releaseYear = dto.yearBegan,
-                totalUnits = dto.issueCount,
-                totalSeasons = dto.volume ?: 1,
-                unitRuntimeMinutes = 15,
-                genres = persistentListOf("Comics"),
-                creatorOrStudio = MediaNormalizer.sanitizeCreator(dto.publisher?.name),
-            )
-        }
+        val p1Resp = page1Deferred.await()
+        val p2Resp = page2Deferred.await()
+        val p1 = p1Resp.results.map(::mapMetronDto)
+        val p2 = p2Resp?.results.orEmpty().map(::mapMetronDto)
 
         val withCoversFirst = p1.sortedByDescending { it.posterUrl != null }
         HomeFeedBundle(
             category = category,
             topTenHero = withCoversFirst.take(10).toImmutableList(),
             trendingNow = (p1.drop(4) + p2).distinctBy { it.id }.take(12).toImmutableList(),
-            popularGrid = (p1 + p2).distinctBy { it.id }.take(15).toImmutableList(),
+            popularGrid = (p1 + p2).distinctBy { it.id }.toImmutableList(),
+            hasMoreCatalog = !(p2Resp?.next.isNullOrBlank()) || p2.isNotEmpty(),
         )
     }
 
@@ -273,9 +407,9 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         hasGoogleBooksKey: Boolean,
     ): HomeFeedBundle = coroutineScope {
         val trendingDeferred = async { openLibraryApiService.getTrendingBooks(limit = 18) }
-        val popularDeferred = async { openLibraryApiService.searchBooks(query = "bestseller", limit = 18) }
+        val popularDeferred = async { openLibraryApiService.searchBooks(query = "bestseller", limit = 18, page = 1) }
         val googleDeferred = if (hasGoogleBooksKey) {
-            async { runSuspendCatching { googleBooksApiService.searchVolumes(query = "subject:fiction", maxResults = 12) }.getOrNull() }
+            async { runSuspendCatching { googleBooksApiService.searchVolumes(query = "subject:fiction", maxResults = 15, startIndex = 0) }.getOrNull() }
         } else {
             null
         }
@@ -299,45 +433,9 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
 
         val popularBooks = popularDeferred.await().docs
             .filter { it.title.isNotBlank() }
-            .map { doc ->
-                val workId = doc.key.removePrefix("/works/").trim()
-                UnifiedSearchResult(
-                    id = "openlibrary_book_$workId",
-                    externalId = workId,
-                    source = MediaSource.OPEN_LIBRARY,
-                    mediaType = MediaType.BOOK,
-                    title = doc.title.trim(),
-                    posterUrl = doc.coverId?.let { "$OPEN_LIBRARY_COVER_BASE/$it-L.jpg" },
-                    releaseYear = doc.firstPublishYear,
-                    totalUnits = doc.medianPages,
-                    totalPages = doc.medianPages,
-                    unitRuntimeMinutes = 2,
-                    genres = doc.subjects.filter { it.length in 2..22 }.take(3).toImmutableList(),
-                    averageRating = doc.ratingsAverage?.let { if (it <= 5.0) it * 2.0 else it },
-                    creatorOrStudio = MediaNormalizer.sanitizeCreator(doc.authorNames.take(2).joinToString(", ")),
-                )
-            }
+            .map(::mapOpenLibraryDoc)
 
-        val googleBooks = googleDeferred?.await()?.items.orEmpty().mapNotNull { vol ->
-            val info = vol.volumeInfo ?: return@mapNotNull null
-            val rawCover = info.imageLinks?.thumbnail ?: info.imageLinks?.smallThumbnail
-            UnifiedSearchResult(
-                id = "googlebooks_book_${vol.id}",
-                externalId = vol.id,
-                source = MediaSource.GOOGLE_BOOKS,
-                mediaType = MediaType.BOOK,
-                title = info.title.trim(),
-                synopsis = info.description.orEmpty(),
-                posterUrl = rawCover?.replace("http://", "https://")?.replace("zoom=5", "zoom=1"),
-                releaseYear = info.publishedDate?.take(4)?.toIntOrNull(),
-                totalUnits = info.pageCount,
-                totalPages = info.pageCount,
-                unitRuntimeMinutes = 2,
-                genres = info.categories.take(3).toImmutableList(),
-                averageRating = info.averageRating?.let { if (it <= 5.0) it * 2.0 else it },
-                creatorOrStudio = MediaNormalizer.sanitizeCreator(info.authors.take(2).joinToString(", ")),
-            )
-        }
+        val googleBooks = googleDeferred?.await()?.items.orEmpty().mapNotNull(::mapGoogleBookVolume)
 
         val mergedPopular = MediaNormalizer.deduplicateAndRank("", popularBooks + googleBooks)
         val mergedTrending = MediaNormalizer.deduplicateAndRank("", trendingBooks)
@@ -350,7 +448,64 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
             category = category,
             topTenHero = hero,
             trendingNow = mergedTrending.take(14).toImmutableList(),
-            popularGrid = mergedPopular.take(15).toImmutableList(),
+            popularGrid = mergedPopular.take(18).toImmutableList(),
+            hasMoreCatalog = true,
+        )
+    }
+
+    private fun mapMetronDto(dto: com.triack.app.data.remote.metron.MetronSeriesSummaryDto): UnifiedSearchResult =
+        UnifiedSearchResult(
+            id = "metron_comic_${dto.id}",
+            externalId = dto.id.toString(),
+            source = MediaSource.METRON,
+            mediaType = MediaType.COMIC,
+            title = dto.seriesName,
+            posterUrl = dto.imageUrl,
+            releaseYear = dto.yearBegan,
+            totalUnits = dto.issueCount,
+            totalSeasons = dto.volume ?: 1,
+            unitRuntimeMinutes = 15,
+            genres = persistentListOf("Comics"),
+            creatorOrStudio = MediaNormalizer.sanitizeCreator(dto.publisher?.name),
+        )
+
+    private fun mapOpenLibraryDoc(doc: com.triack.app.data.remote.books.OpenLibraryBookDocDto): UnifiedSearchResult {
+        val workId = doc.key.removePrefix("/works/").trim()
+        return UnifiedSearchResult(
+            id = "openlibrary_book_$workId",
+            externalId = workId,
+            source = MediaSource.OPEN_LIBRARY,
+            mediaType = MediaType.BOOK,
+            title = doc.title.trim(),
+            posterUrl = doc.coverId?.let { "$OPEN_LIBRARY_COVER_BASE/$it-L.jpg" },
+            releaseYear = doc.firstPublishYear,
+            totalUnits = doc.medianPages,
+            totalPages = doc.medianPages,
+            unitRuntimeMinutes = 2,
+            genres = doc.subjects.filter { it.length in 2..22 }.take(3).toImmutableList(),
+            averageRating = doc.ratingsAverage?.let { if (it <= 5.0) it * 2.0 else it },
+            creatorOrStudio = MediaNormalizer.sanitizeCreator(doc.authorNames.take(2).joinToString(", ")),
+        )
+    }
+
+    private fun mapGoogleBookVolume(vol: com.triack.app.data.remote.books.GoogleBookVolumeDto): UnifiedSearchResult? {
+        val info = vol.volumeInfo ?: return null
+        val rawCover = info.imageLinks?.thumbnail ?: info.imageLinks?.smallThumbnail
+        return UnifiedSearchResult(
+            id = "googlebooks_book_${vol.id}",
+            externalId = vol.id,
+            source = MediaSource.GOOGLE_BOOKS,
+            mediaType = MediaType.BOOK,
+            title = info.title.trim(),
+            synopsis = info.description.orEmpty(),
+            posterUrl = rawCover?.replace("http://", "https://")?.replace("zoom=5", "zoom=1"),
+            releaseYear = info.publishedDate?.take(4)?.toIntOrNull(),
+            totalUnits = info.pageCount,
+            totalPages = info.pageCount,
+            unitRuntimeMinutes = 2,
+            genres = info.categories.take(3).toImmutableList(),
+            averageRating = info.averageRating?.let { if (it <= 5.0) it * 2.0 else it },
+            creatorOrStudio = MediaNormalizer.sanitizeCreator(info.authors.take(2).joinToString(", ")),
         )
     }
 
@@ -460,6 +615,7 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
             hero = bundle.topTenHero.map { it.toCacheDto() },
             trending = bundle.trendingNow.map { it.toCacheDto() },
             popular = bundle.popularGrid.map { it.toCacheDto() },
+            hasMore = bundle.hasMoreCatalog,
         )
         val encoded = json.encodeToString(CachedHomeFeedPayload.serializer(), payload)
         searchCacheDao.upsertEntry(
@@ -482,8 +638,47 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
                 topTenHero = payload.hero.map { it.toSearchResult() }.toImmutableList(),
                 trendingNow = payload.trending.map { it.toSearchResult() }.toImmutableList(),
                 popularGrid = payload.popular.map { it.toSearchResult() }.toImmutableList(),
+                hasMoreCatalog = payload.hasMore,
             )
         }.getOrNull()
+
+    private suspend fun persistPage(
+        cacheKey: String,
+        category: HomeDiscoveryCategory,
+        items: List<UnifiedSearchResult>,
+        hasMore: Boolean,
+        now: Long,
+    ) {
+        val payload = CachedHomePagePayload(
+            items = items.map { it.toCacheDto() },
+            hasMore = hasMore,
+        )
+        val encoded = json.encodeToString(CachedHomePagePayload.serializer(), payload)
+        searchCacheDao.upsertEntry(
+            SearchCacheEntity(
+                cacheKey = cacheKey,
+                source = MediaSource.LOCAL,
+                normalizedQuery = category.name,
+                payloadJson = encoded,
+                cachedAtEpochMillis = now,
+                expiresAtEpochMillis = now + DISCOVER_CACHE_TTL_MILLIS,
+            ),
+        )
+    }
+
+    private fun decodePage(payloadJson: String): DecodedPage? =
+        runCatching {
+            val payload = json.decodeFromString(CachedHomePagePayload.serializer(), payloadJson)
+            DecodedPage(
+                items = payload.items.map { it.toSearchResult() },
+                hasMore = payload.hasMore,
+            )
+        }.getOrNull()
+
+    private data class DecodedPage(
+        val items: List<UnifiedSearchResult>,
+        val hasMore: Boolean,
+    )
 
     private fun UnifiedSearchResult.toCacheDto(): CachedSearchItemDto =
         CachedSearchItemDto(
@@ -535,6 +730,13 @@ class RemoteHomeDiscoveryRepository @Inject constructor(
         @SerialName("hero") val hero: List<CachedSearchItemDto> = emptyList(),
         @SerialName("trending") val trending: List<CachedSearchItemDto> = emptyList(),
         @SerialName("popular") val popular: List<CachedSearchItemDto> = emptyList(),
+        @SerialName("has_more") val hasMore: Boolean = true,
+    )
+
+    @Serializable
+    private data class CachedHomePagePayload(
+        @SerialName("items") val items: List<CachedSearchItemDto> = emptyList(),
+        @SerialName("has_more") val hasMore: Boolean = false,
     )
 
     private companion object {

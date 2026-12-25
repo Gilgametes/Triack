@@ -62,7 +62,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalTriackHaptics
 import com.triack.app.core.designsystem.theme.TriackColors
@@ -85,6 +89,7 @@ fun SwipeToMarkPill(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -105,6 +110,7 @@ fun SwipeToMarkPill(
 
     fun triggerConfirmWithFeedback() {
         haptics.confirm()
+        sound.play(TriackSoundEffect.COMPLETE)
         onSwipeConfirmed()
         if (!reducedMotion) {
             scope.launch {
@@ -127,8 +133,12 @@ fun SwipeToMarkPill(
                     .height(54.dp)
                     .triackPressScale(rewatchInteraction)
                     .triackFocusRing(shape = pillShape, ringColor = accentColor)
-                    .clip(pillShape)
-                    .background(TriackColors.ActionIvory)
+                    .triackLiquidGlass(
+                        shape = pillShape,
+                        variant = LiquidGlassVariant.ACTION_PILL,
+                        accentTint = TriackColors.ActionIvory,
+                        elevation = 8.dp,
+                    )
                     .clickable(
                         interactionSource = rewatchInteraction,
                         indication = LocalIndication.current,
@@ -136,6 +146,7 @@ fun SwipeToMarkPill(
                         onClickLabel = "Start rewatch or reread",
                     ) {
                         haptics.confirm()
+                        sound.play(TriackSoundEffect.CLICK)
                         onRewatch()
                     }
                     .padding(horizontal = 18.dp),
@@ -169,9 +180,12 @@ fun SwipeToMarkPill(
                     .height(54.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat() }
                     .triackFocusRing(shape = pillShape, ringColor = accentColor)
-                    .clip(pillShape)
-                    .background(TriackColors.SurfaceLowest)
-                    .hairlineBorder(shape = pillShape, borderWidth = 0.75.dp, color = TriackColors.Hairline)
+                    .triackLiquidGlass(
+                        shape = pillShape,
+                        variant = LiquidGlassVariant.CHROME_CAPSULE,
+                        accentTint = Color(0xBD121217),
+                        elevation = 6.dp,
+                    )
                     .focusable(interactionSource = trackFocusInteraction)
                     .onPreviewKeyEvent { keyEvent ->
                         if (keyEvent.type == KeyEventType.KeyDown &&
@@ -226,6 +240,7 @@ fun SwipeToMarkPill(
                                 if (nowCrossed != crossedThreshold) {
                                     crossedThreshold = nowCrossed
                                     haptics.segmentTick()
+                                    sound.play(TriackSoundEffect.STEP)
                                 }
                             },
                             onDragCancel = {
@@ -338,14 +353,18 @@ fun SwipeToMarkPill(
             modifier = Modifier
                 .size(54.dp)
                 .triackFocusRing(shape = CircleShape, ringColor = accentColor)
-                .clip(CircleShape)
-                .background(TriackColors.InteractiveCard)
-                .hairlineBorder(shape = CircleShape, borderWidth = 0.75.dp, color = TriackColors.Hairline),
+                .triackLiquidGlass(
+                    shape = CircleShape,
+                    variant = LiquidGlassVariant.ACTION_PILL,
+                    accentTint = Color(0xBD18181F),
+                    elevation = 4.dp,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             IconButton(
                 onClick = {
                     haptics.tick()
+                    sound.play(TriackSoundEffect.SHEET_OPEN)
                     onOpenPrecisionStepper()
                 },
             ) {

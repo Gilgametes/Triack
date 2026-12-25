@@ -322,6 +322,8 @@ class CloudSyncAndMergeTest {
         override suspend fun getCredential(key: VaultKey): String? =
             when (key) {
                 VaultKey.TMDB_API_KEY -> state.value.tmdbApiKey
+                VaultKey.TMDB_SESSION_ID -> state.value.tmdbSessionId
+                VaultKey.TMDB_ACCOUNT_USERNAME -> state.value.tmdbAccountUsername
                 VaultKey.ANILIST_ACCESS_TOKEN -> state.value.aniListAccessToken
                 VaultKey.ANILIST_CLIENT_ID -> state.value.aniListClientId
                 VaultKey.METRON_USERNAME -> state.value.metronUsername
@@ -337,6 +339,8 @@ class CloudSyncAndMergeTest {
             val cleaned = value.trim().takeIf { it.isNotEmpty() }
             state.value = when (key) {
                 VaultKey.TMDB_API_KEY -> state.value.copy(tmdbApiKey = cleaned)
+                VaultKey.TMDB_SESSION_ID -> state.value.copy(tmdbSessionId = cleaned)
+                VaultKey.TMDB_ACCOUNT_USERNAME -> state.value.copy(tmdbAccountUsername = cleaned)
                 VaultKey.ANILIST_ACCESS_TOKEN -> state.value.copy(aniListAccessToken = cleaned)
                 VaultKey.ANILIST_CLIENT_ID -> state.value.copy(aniListClientId = cleaned)
                 VaultKey.METRON_USERNAME -> state.value.copy(metronUsername = cleaned)

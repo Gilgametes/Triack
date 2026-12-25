@@ -43,7 +43,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
+import com.triack.app.core.designsystem.theme.LocalTriackHazeState
 import com.triack.app.core.designsystem.theme.TriackMotion
 import com.triack.app.core.designsystem.theme.TriackShapes
 import com.triack.app.core.designsystem.theme.TriackThemeTokens
@@ -73,7 +76,7 @@ fun Modifier.hairlineBorder(
 
 @Composable
 fun Modifier.themedHairlineBorder(
-    shape: Shape = TriackShapes.CardShape,
+    shape: Shape = TriackThemeTokens.shapes.cardShape,
     borderWidth: Dp = 1.dp,
     color: Color = TriackThemeTokens.palette.border,
 ): Modifier = hairlineBorder(
@@ -97,13 +100,15 @@ fun Modifier.glassSurface(
 @Composable
 fun TonalPanel(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = TriackShapes.CardCorner,
+    cornerRadius: Dp? = null,
     containerColor: Color = TriackThemeTokens.palette.card,
     borderColor: Color? = TriackThemeTokens.palette.border,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(cornerRadius)
+    val resolvedRadius = cornerRadius ?: TriackThemeTokens.shapes.cardCorner
+    val shape = RoundedCornerShape(resolvedRadius)
+    val sound = LocalTriackSound.current
     val interactionSource = if (onClick != null) remember { MutableInteractionSource() } else null
     val interactiveMod = if (onClick != null && interactionSource != null) {
         Modifier
@@ -112,7 +117,10 @@ fun TonalPanel(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    sound.play(TriackSoundEffect.CLICK)
+                    onClick()
+                },
             )
     } else {
         Modifier
@@ -136,18 +144,40 @@ fun TonalPanel(
 @Composable
 fun FrostedGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = TriackShapes.HeroCorner,
+    cornerRadius: Dp? = null,
     containerColor: Color = TriackThemeTokens.palette.frostedCard,
     borderColor: Color = TriackThemeTokens.palette.frostedBorder,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    TonalPanel(
-        modifier = modifier,
-        cornerRadius = cornerRadius,
-        containerColor = containerColor,
-        borderColor = borderColor,
-        onClick = onClick,
+    val resolvedRadius = cornerRadius ?: TriackThemeTokens.shapes.heroCorner
+    val shape = RoundedCornerShape(resolvedRadius)
+    val sound = LocalTriackSound.current
+    val interaction = if (onClick != null) remember { MutableInteractionSource() } else null
+    val clickableMod = if (onClick != null && interaction != null) {
+        Modifier
+            .triackPressScale(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = {
+                    sound.play(TriackSoundEffect.CLICK)
+                    onClick()
+                },
+            )
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .triackLiquidGlass(
+                shape = shape,
+                variant = LiquidGlassVariant.DETAIL_CARD,
+                accentTint = containerColor,
+            )
+            .then(clickableMod),
         content = content,
     )
 }
@@ -168,18 +198,27 @@ fun TriackHairlineDivider(
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = TriackShapes.CardCorner,
+    cornerRadius: Dp? = null,
     containerColor: Color = TriackThemeTokens.palette.frostedCard,
     accentBorder: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val border = accentBorder?.copy(alpha = 0.35f) ?: TriackThemeTokens.palette.frostedBorder
+    val resolvedRadius = cornerRadius ?: TriackThemeTokens.shapes.cardCorner
+    val shape = RoundedCornerShape(resolvedRadius)
     Box(
-        modifier = modifier.glassSurface(
-            cornerRadius = cornerRadius,
-            containerColor = containerColor,
-            borderColor = border,
-        ),
+        modifier = modifier
+            .triackLiquidGlass(
+                shape = shape,
+                variant = LiquidGlassVariant.SHEET_SURFACE,
+                accentTint = containerColor,
+            )
+            .let { mod ->
+                if (accentBorder != null) {
+                    mod.hairlineBorder(shape = shape, borderWidth = 1.dp, color = accentBorder.copy(alpha = 0.4f))
+                } else {
+                    mod
+                }
+            },
         content = content,
     )
 }
@@ -193,8 +232,8 @@ fun BottomNavFadeOverlay(
     val brush = remember(canvas) {
         Brush.verticalGradient(
             0f to Color.Transparent,
-            0.35f to canvas.copy(alpha = 0.72f),
-            0.66f to canvas.copy(alpha = 0.96f),
+            0.35f to canvas.copy(alpha = 0.64f),
+            0.70f to canvas.copy(alpha = 0.90f),
             1f to canvas,
         )
     }
@@ -211,16 +250,13 @@ fun FloatingGlassNavigationPill(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val palette = TriackThemeTokens.palette
     Box(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(palette.floatingPillBackdrop)
-            .hairlineBorder(
-                shape = CircleShape,
-                borderWidth = 1.dp,
-                color = palette.border,
-            ),
+        modifier = modifier.triackLiquidGlass(
+            shape = CircleShape,
+            variant = LiquidGlassVariant.CHROME_CAPSULE,
+            hazeState = LocalTriackHazeState.current,
+            elevation = 16.dp,
+        ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 5.dp, vertical = 4.dp),
@@ -237,7 +273,7 @@ fun SlidingSegmentedPillBar(
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = TriackThemeTokens.palette.elevated,
+    containerColor: Color = TriackThemeTokens.palette.liquidGlassBackdrop,
     indicatorColor: Color = TriackThemeTokens.palette.activePillBg,
     selectedTextColor: Color = TriackThemeTokens.palette.activePillContent,
     unselectedTextColor: Color = TriackThemeTokens.palette.textSecondary,
@@ -245,22 +281,28 @@ fun SlidingSegmentedPillBar(
 ) {
     if (labels.isEmpty()) return
     val palette = TriackThemeTokens.palette
+    val sound = LocalTriackSound.current
     val reducedMotion = LocalReducedMotion.current
     val safeIndex = selectedIndex.coerceIn(0, labels.lastIndex)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(TriackShapes.PillShape)
-            .background(containerColor)
-            .hairlineBorder(shape = TriackShapes.PillShape, color = borderColor)
+            .triackLiquidGlass(
+                shape = TriackShapes.PillShape,
+                variant = LiquidGlassVariant.ACTION_PILL,
+                accentTint = containerColor,
+                elevation = 2.dp,
+            )
             .triackDirectionalKeys(
                 onPrevious = {
                     val prev = (safeIndex - 1 + labels.size) % labels.size
+                    sound.play(TriackSoundEffect.TAB_TICK)
                     onSelectIndex(prev)
                 },
                 onNext = {
                     val next = (safeIndex + 1) % labels.size
+                    sound.play(TriackSoundEffect.TAB_TICK)
                     onSelectIndex(next)
                 },
             )
@@ -302,7 +344,10 @@ fun SlidingSegmentedPillBar(
                             interactionSource = interaction,
                             indication = LocalIndication.current,
                             role = Role.Tab,
-                            onClick = { onSelectIndex(idx) },
+                            onClick = {
+                                sound.play(TriackSoundEffect.TAB_TICK)
+                                onSelectIndex(idx)
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {

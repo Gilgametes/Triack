@@ -8,6 +8,8 @@ enum class VaultKey(
     val label: String,
 ) {
     TMDB_API_KEY("vault_tmdb_api_key", "TMDB API Key"),
+    TMDB_SESSION_ID("vault_tmdb_session_id", "TMDB Account Session"),
+    TMDB_ACCOUNT_USERNAME("vault_tmdb_account_username", "TMDB Account Username"),
     ANILIST_ACCESS_TOKEN("vault_anilist_access_token", "AniList OAuth Token"),
     ANILIST_CLIENT_ID("vault_anilist_client_id", "AniList Client ID"),
     METRON_USERNAME("vault_metron_username", "Metron Username"),
@@ -23,6 +25,8 @@ enum class VaultKey(
 @Immutable
 data class ApiCredentialsSnapshot(
     val tmdbApiKey: String? = null,
+    val tmdbSessionId: String? = null,
+    val tmdbAccountUsername: String? = null,
     val aniListAccessToken: String? = null,
     val aniListClientId: String? = null,
     val metronUsername: String? = null,
@@ -36,6 +40,9 @@ data class ApiCredentialsSnapshot(
 ) {
     val hasTmdbKey: Boolean
         get() = !tmdbApiKey.isNullOrBlank()
+
+    val hasTmdbSession: Boolean
+        get() = !tmdbSessionId.isNullOrBlank()
 
     val hasAniListToken: Boolean
         get() = !aniListAccessToken.isNullOrBlank()
@@ -55,6 +62,7 @@ data class ApiCredentialsSnapshot(
     override fun toString(): String =
         "ApiCredentialsSnapshot(" +
             "hasTmdbKey=$hasTmdbKey, " +
+            "hasTmdbSession=$hasTmdbSession, " +
             "hasAniListToken=$hasAniListToken, " +
             "hasAniListClientId=$hasAniListClientId, " +
             "hasMetronCredentials=$hasMetronCredentials, " +

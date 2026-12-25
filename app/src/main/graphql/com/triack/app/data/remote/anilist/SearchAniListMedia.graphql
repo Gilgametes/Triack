@@ -1,5 +1,9 @@
-query SearchAniListMedia($search: String!, $perPage: Int!) {
-  Page(page: 1, perPage: $perPage) {
+query SearchAniListMedia($search: String!, $page: Int = 1, $perPage: Int!) {
+  Page(page: $page, perPage: $perPage) {
+    pageInfo {
+      currentPage
+      hasNextPage
+    }
     media(search: $search, sort: [SEARCH_MATCH, POPULARITY_DESC], isAdult: false) {
       id
       type

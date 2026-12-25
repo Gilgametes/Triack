@@ -89,14 +89,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.triack.app.core.designsystem.audio.LocalTriackSound
+import com.triack.app.core.designsystem.audio.TriackSoundEffect
 import com.triack.app.core.designsystem.components.EditorialPosterPlate
 import com.triack.app.core.designsystem.components.EditorialRevealItem
+import com.triack.app.core.designsystem.components.LiquidGlassIconCircle
+import com.triack.app.core.designsystem.components.LiquidGlassPillButton
+import com.triack.app.core.designsystem.components.LiquidGlassVariant
 import com.triack.app.core.designsystem.components.RollingNumberText
 import com.triack.app.core.designsystem.components.ShimmerSkeletonCard
 import com.triack.app.core.designsystem.components.SlidingSegmentedPillBar
 import com.triack.app.core.designsystem.components.TonalPanel
 import com.triack.app.core.designsystem.components.TriackHairlineDivider
 import com.triack.app.core.designsystem.components.hairlineBorder
+import com.triack.app.core.designsystem.components.triackLiquidGlass
 import com.triack.app.core.designsystem.theme.LocalAnimatedVisibilityScope
 import com.triack.app.core.designsystem.theme.LocalReducedMotion
 import com.triack.app.core.designsystem.theme.LocalSharedTransitionScope
@@ -128,9 +134,11 @@ fun LibraryRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
 
     LaunchedEffect(openAddTrigger) {
         if (openAddTrigger > 0) {
+            sound.play(TriackSoundEffect.SHEET_OPEN)
             viewModel.onIntent(LibraryIntent.OpenCustomAdd)
         }
     }
@@ -140,6 +148,9 @@ fun LibraryRoute(
             when (effect) {
                 is LibraryEffect.OpenMediaDetail -> onOpenMediaDetail(effect.mediaId)
                 is LibraryEffect.ShowMessage -> {
+                    if (effect.canUndoDelete) {
+                        sound.play(TriackSoundEffect.REJECT)
+                    }
                     val result = snackbarHostState.showSnackbar(
                         message = effect.message,
                         actionLabel = if (effect.canUndoDelete) "Undo" else null,
@@ -147,6 +158,7 @@ fun LibraryRoute(
                     )
                     if (effect.canUndoDelete && result == SnackbarResult.ActionPerformed) {
                         haptics.tick()
+                        sound.play(TriackSoundEffect.CLICK)
                         viewModel.onIntent(LibraryIntent.UndoRemoveMedia)
                     }
                 }
@@ -172,10 +184,14 @@ fun LibraryScreen(
     onIntent: (LibraryIntent) -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
+    val customization = TriackThemeTokens.customization
     val haptics = LocalTriackHaptics.current
+    val sound = LocalTriackSound.current
     val sharedScope = LocalSharedTransitionScope.current
     val animatedScope = LocalAnimatedVisibilityScope.current
     val reducedMotion = LocalReducedMotion.current
+    val gridColumns = customization.gridColumnCount.coerceIn(2, 4)
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -186,9 +202,10 @@ fun LibraryScreen(
                     modifier = Modifier
                         .padding(horizontal = 20.dp, vertical = 104.dp)
                         .fillMaxWidth()
-                        .clip(TriackShapes.ControlShape)
-                        .background(palette.elevated)
-                        .hairlineBorder(shape = TriackShapes.ControlShape, color = palette.border)
+                        .triackLiquidGlass(
+                            shape = shapes.cardShape,
+                            variant = LiquidGlassVariant.CHROME_CAPSULE,
+                        )
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -235,7 +252,7 @@ fun LibraryScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 124.dp),
+                contentPadding = PaddingValues(bottom = 128.dp),
             ) {
                 item(key = "library_header", contentType = "library_header") {
                     Column(
@@ -277,37 +294,18 @@ fun LibraryScreen(
                                     selectedMode = uiState.layoutMode,
                                     onSelectMode = { mode ->
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.TAB_TICK)
                                         onIntent(LibraryIntent.SetLayoutMode(mode))
                                     },
                                 )
 
-                                val addInteraction = remember { MutableInteractionSource() }
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .triackPressScale(addInteraction)
-                                        .triackFocusRing(shape = CircleShape)
-                                        .clip(CircleShape)
-                                        .background(palette.elevated)
-                                        .hairlineBorder(shape = CircleShape, color = palette.border)
-                                        .clickable(
-                                            interactionSource = addInteraction,
-                                            indication = LocalIndication.current,
-                                            role = Role.Button,
-                                            onClickLabel = "Add custom title",
-                                        ) {
-                                            haptics.tick()
-                                            onIntent(LibraryIntent.OpenCustomAdd)
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "Add custom title",
-                                        tint = palette.textPrimary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                LiquidGlassIconCircle(
+                                    icon = Icons.Rounded.Add,
+                                    contentDescription = "Add custom title",
+                                    sizeDp = 44.dp,
+                                    soundEffect = TriackSoundEffect.SHEET_OPEN,
+                                    onClick = { onIntent(LibraryIntent.OpenCustomAdd) },
+                                )
                             }
                         }
 
@@ -322,12 +320,14 @@ fun LibraryScreen(
                                         val idx = typeOptions.indexOf(uiState.selectedTypeFilter).coerceAtLeast(0)
                                         val prev = typeOptions[(idx - 1 + typeOptions.size) % typeOptions.size]
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.TAB_TICK)
                                         onIntent(LibraryIntent.FilterByType(prev))
                                     },
                                     onNext = {
                                         val idx = typeOptions.indexOf(uiState.selectedTypeFilter).coerceAtLeast(0)
                                         val next = typeOptions[(idx + 1) % typeOptions.size]
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.TAB_TICK)
                                         onIntent(LibraryIntent.FilterByType(next))
                                     },
                                 ),
@@ -338,6 +338,7 @@ fun LibraryScreen(
                                 selected = uiState.selectedTypeFilter == null,
                                 onClick = {
                                     haptics.tick()
+                                    sound.play(TriackSoundEffect.TAB_TICK)
                                     onIntent(LibraryIntent.FilterByType(null))
                                 },
                             )
@@ -347,6 +348,7 @@ fun LibraryScreen(
                                     selected = uiState.selectedTypeFilter == type,
                                     onClick = {
                                         haptics.tick()
+                                        sound.play(TriackSoundEffect.TAB_TICK)
                                         onIntent(LibraryIntent.FilterByType(type))
                                     },
                                 )
@@ -368,12 +370,14 @@ fun LibraryScreen(
                                             val entries = LibraryStatusFilter.entries
                                             val prev = (uiState.selectedStatusFilter.ordinal - 1 + entries.size) % entries.size
                                             haptics.tick()
+                                            sound.play(TriackSoundEffect.TAB_TICK)
                                             onIntent(LibraryIntent.FilterByStatus(entries[prev]))
                                         },
                                         onNext = {
                                             val entries = LibraryStatusFilter.entries
                                             val next = (uiState.selectedStatusFilter.ordinal + 1) % entries.size
                                             haptics.tick()
+                                            sound.play(TriackSoundEffect.TAB_TICK)
                                             onIntent(LibraryIntent.FilterByStatus(entries[next]))
                                         },
                                     ),
@@ -385,6 +389,7 @@ fun LibraryScreen(
                                         selected = uiState.selectedStatusFilter == status,
                                         onClick = {
                                             haptics.tick()
+                                            sound.play(TriackSoundEffect.TAB_TICK)
                                             onIntent(LibraryIntent.FilterByStatus(status))
                                         },
                                     )
@@ -397,10 +402,12 @@ fun LibraryScreen(
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 36.dp)
                                         .triackPressScale(sortInteraction)
-                                        .triackFocusRing(shape = TriackShapes.PillShape)
-                                        .clip(TriackShapes.PillShape)
-                                        .background(palette.card)
-                                        .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+                                        .triackFocusRing(shape = TriackShapes.PillShape, ringColor = palette.accent)
+                                        .triackLiquidGlass(
+                                            shape = TriackShapes.PillShape,
+                                            variant = LiquidGlassVariant.ACTION_PILL,
+                                            elevation = 2.dp,
+                                        )
                                         .clickable(
                                             interactionSource = sortInteraction,
                                             indication = LocalIndication.current,
@@ -408,6 +415,7 @@ fun LibraryScreen(
                                             onClickLabel = "Sort library",
                                         ) {
                                             haptics.tick()
+                                            sound.play(TriackSoundEffect.CLICK)
                                             sortMenuExpanded = true
                                         }
                                         .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -461,6 +469,7 @@ fun LibraryScreen(
                                             },
                                             onClick = {
                                                 haptics.tick()
+                                                sound.play(TriackSoundEffect.TAB_TICK)
                                                 sortMenuExpanded = false
                                                 onIntent(LibraryIntent.SelectSort(option))
                                             },
@@ -691,6 +700,7 @@ fun LibraryScreen(
                                             bundle = bundle,
                                             onOpenDetail = {
                                                 haptics.tick()
+                                                sound.play(TriackSoundEffect.CLICK)
                                                 onOpenMediaDetail(bundle.media.id)
                                             },
                                         )
@@ -724,10 +734,10 @@ fun LibraryScreen(
 
                         when (uiState.layoutMode) {
                             LibraryLayoutMode.POSTER_GRID -> {
-                                val rows = uiState.filteredItems.chunked(3)
+                                val rows = uiState.filteredItems.chunked(gridColumns)
                                 items(
                                     items = rows,
-                                    key = { chunk -> "grid_${chunk.joinToString("_") { it.media.id }}" },
+                                    key = { chunk -> "grid_${gridColumns}_${chunk.joinToString("_") { it.media.id }}" },
                                     contentType = { "poster_grid_row" },
                                 ) { rowBundles ->
                                     val rowIndex = rows.indexOf(rowBundles).coerceAtLeast(0)
@@ -737,11 +747,11 @@ fun LibraryScreen(
                                             .padding(horizontal = 20.dp, vertical = 6.dp),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        for (slot in 0 until 3) {
+                                        for (slot in 0 until gridColumns) {
                                             val bundle = rowBundles.getOrNull(slot)
                                             if (bundle != null) {
                                                 EditorialRevealItem(
-                                                    index = rowIndex * 3 + slot,
+                                                    index = (rowIndex * gridColumns + slot).coerceAtMost(8),
                                                     key = uiState.layoutMode to uiState.selectedStatusFilter,
                                                     modifier = Modifier.weight(1f),
                                                 ) {
@@ -751,10 +761,12 @@ fun LibraryScreen(
                                                         animatedScope = if (reducedMotion) null else animatedScope,
                                                         onOpenDetail = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.CLICK)
                                                             onOpenMediaDetail(bundle.media.id)
                                                         },
                                                         onOpenQuickSheet = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.SHEET_OPEN)
                                                             onIntent(LibraryIntent.OpenQuickProgress(bundle))
                                                         },
                                                         modifier = Modifier.fillMaxWidth(),
@@ -774,13 +786,13 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 20.dp),
-                                        cornerRadius = TriackShapes.CardCorner,
+                                        cornerRadius = shapes.cardCorner,
                                         containerColor = palette.card,
                                     ) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             uiState.filteredItems.forEachIndexed { index, bundle ->
                                                 EditorialRevealItem(
-                                                    index = index,
+                                                    index = index.coerceAtMost(8),
                                                     key = uiState.layoutMode to uiState.selectedStatusFilter,
                                                 ) {
                                                     LibraryCompactRow(
@@ -789,14 +801,17 @@ fun LibraryScreen(
                                                         animatedScope = if (reducedMotion) null else animatedScope,
                                                         onOpenDetail = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.CLICK)
                                                             onOpenMediaDetail(bundle.media.id)
                                                         },
                                                         onQuickNext = {
                                                             haptics.confirm()
+                                                            sound.play(TriackSoundEffect.COMPLETE)
                                                             onIntent(LibraryIntent.QuickAdvanceNext(bundle))
                                                         },
                                                         onOpenQuickSheet = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.SHEET_OPEN)
                                                             onIntent(LibraryIntent.OpenQuickProgress(bundle))
                                                         },
                                                     )
@@ -818,13 +833,13 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 20.dp),
-                                        cornerRadius = TriackShapes.CardCorner,
+                                        cornerRadius = shapes.cardCorner,
                                         containerColor = palette.card,
                                     ) {
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             uiState.filteredItems.forEachIndexed { index, bundle ->
                                                 EditorialRevealItem(
-                                                    index = index,
+                                                    index = index.coerceAtMost(8),
                                                     key = uiState.layoutMode to uiState.selectedStatusFilter,
                                                 ) {
                                                     LibraryCollectionRow(
@@ -833,14 +848,17 @@ fun LibraryScreen(
                                                         animatedScope = if (reducedMotion) null else animatedScope,
                                                         onOpenDetail = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.CLICK)
                                                             onOpenMediaDetail(bundle.media.id)
                                                         },
                                                         onQuickNext = {
                                                             haptics.confirm()
+                                                            sound.play(TriackSoundEffect.COMPLETE)
                                                             onIntent(LibraryIntent.QuickAdvanceNext(bundle))
                                                         },
                                                         onOpenQuickSheet = {
                                                             haptics.tick()
+                                                            sound.play(TriackSoundEffect.SHEET_OPEN)
                                                             onIntent(LibraryIntent.OpenQuickProgress(bundle))
                                                         },
                                                     )
@@ -934,9 +952,11 @@ private fun LayoutToggleControl(
     Box(
         modifier = Modifier
             .height(44.dp)
-            .clip(TriackShapes.PillShape)
-            .background(palette.card)
-            .hairlineBorder(shape = TriackShapes.PillShape, color = palette.border)
+            .triackLiquidGlass(
+                shape = TriackShapes.PillShape,
+                variant = LiquidGlassVariant.ACTION_PILL,
+                elevation = 2.dp,
+            )
             .triackDirectionalKeys(
                 onPrevious = {
                     val prev = options[(selectedIndex - 1 + options.size) % options.size].first
@@ -997,8 +1017,9 @@ private fun SpotlightPosterCard(
     onOpenDetail: () -> Unit,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val interaction = remember { MutableInteractionSource() }
-    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
+    val posterShape = shapes.posterShape
     Column(
         modifier = Modifier
             .width(126.dp)
@@ -1021,7 +1042,7 @@ private fun SpotlightPosterCard(
             creatorOrStudio = bundle.media.creatorOrStudio,
             progressFraction = bundle.progressFraction,
             progressColor = palette.accent,
-            cornerRadius = TriackShapes.PosterCorner,
+            cornerRadius = shapes.posterCorner,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f),
@@ -1061,8 +1082,9 @@ private fun LibraryGridPosterTile(
     modifier: Modifier = Modifier,
 ) {
     val palette = TriackThemeTokens.palette
+    val shapes = TriackThemeTokens.shapes
     val interaction = remember { MutableInteractionSource() }
-    val posterShape = RoundedCornerShape(TriackShapes.PosterCorner)
+    val posterShape = shapes.posterShape
     Column(
         modifier = modifier
             .triackPressScale(interaction)
@@ -1084,7 +1106,7 @@ private fun LibraryGridPosterTile(
             creatorOrStudio = bundle.media.creatorOrStudio,
             progressFraction = bundle.progressFraction,
             progressColor = palette.accent,
-            cornerRadius = TriackShapes.PosterCorner,
+            cornerRadius = shapes.posterCorner,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)

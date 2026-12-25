@@ -1,5 +1,6 @@
 package com.triack.app.data.remote.interceptor
 
+import com.triack.app.BuildConfig
 import com.triack.app.data.remote.ApiHosts
 import com.triack.app.domain.security.SecureKeyStore
 import java.io.IOException
@@ -31,7 +32,8 @@ class AuthInterceptor @Inject constructor(
 
         when {
             host == ApiHosts.TMDB_API || host.endsWith(".${ApiHosts.TMDB_API}") -> {
-                val tmdbKey = snapshot.tmdbApiKey
+                val tmdbKey = snapshot.tmdbApiKey?.takeIf { it.isNotBlank() }
+                    ?: BuildConfig.TMDB_API_KEY.trim().takeIf { it.isNotBlank() }
                 if (!tmdbKey.isNullOrBlank() && url.queryParameter("api_key").isNullOrBlank()) {
                     val authedUrl = url.newBuilder()
                         .addQueryParameter("api_key", tmdbKey)

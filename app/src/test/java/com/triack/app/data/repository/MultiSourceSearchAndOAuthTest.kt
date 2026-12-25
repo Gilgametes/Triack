@@ -464,7 +464,83 @@ class MultiSourceSearchAndOAuthTest {
             val cachedDonghuaFeed = homeRepo.loadDiscoveryFeed(com.triack.app.domain.model.HomeDiscoveryCategory.DONGHUA)
             assertEquals(3, aniListServer.requestCount)
             assertTrue(cachedDonghuaFeed.topTenHero.any { it.title == "Link Click" })
+
+            // Infinite browsing: page 2 Books returns next page without error
+            openLibraryServer.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """
+                    {
+                      "numFound": 240,
+                      "docs": [
+                        {
+                          "key": "/works/OL99001W",
+                          "title": "Hyperion",
+                          "author_name": ["Dan Simmons"],
+                          "first_publish_year": 1989,
+                          "cover_i": 8234121,
+                          "number_of_pages_median": 482,
+                          "subject": ["Sci-Fi"],
+                          "ratings_average": 4.5
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                ),
+            )
+            val page2 = homeRepo.loadCatalogPage(
+                category = com.triack.app.domain.model.HomeDiscoveryCategory.BOOKS,
+                page = 2,
+            ).getOrThrow()
+            assertEquals(2, page2.page)
+            assertTrue(page2.items.any { it.title == "Hyperion" && it.mediaType == MediaType.BOOK })
+            assertTrue(page2.hasMore)
         }
+
+    @Test
+    fun `TmdbOAuthManager exchanges approved website request_token for session and username`() = runTest {
+        val json = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+        }
+        val tmdbService = Retrofit.Builder()
+            .baseUrl(tmdbServer.url("/"))
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(TmdbApiService::class.java)
+        val tmdbBus = com.triack.app.data.auth.TmdbDeepLinkBus()
+        val tmdbManager = com.triack.app.data.auth.TmdbOAuthManager(
+            deepLinkBus = tmdbBus,
+            tmdbApiService = tmdbService,
+            secureKeyStore = fakeVault,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+
+        tmdbServer.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"success":true,"session_id":"sess_xyz_789"}""",
+            ),
+        )
+        tmdbServer.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"id":42,"username":"kino_watcher","name":"Kino"}""",
+            ),
+        )
+
+        val callback = Uri.parse("triack://auth/tmdb?request_token=req_ok&approved=true")
+        assertTrue(tmdbBus.dispatchIfTmdbAuthUri(callback))
+        val connected = tmdbManager.handleCallbackUri(callback)
+        assertTrue(connected is com.triack.app.data.auth.TmdbAuthState.Connected)
+        assertEquals("kino_watcher", (connected as com.triack.app.data.auth.TmdbAuthState.Connected).username)
+        assertEquals("sess_xyz_789", fakeVault.getCredential(VaultKey.TMDB_SESSION_ID))
+        assertEquals("kino_watcher", fakeVault.getCredential(VaultKey.TMDB_ACCOUNT_USERNAME))
+
+        val denied = tmdbManager.handleCallbackUri(
+            Uri.parse("triack://auth/tmdb?request_token=req_bad&approved=false"),
+        )
+        assertTrue(denied is com.triack.app.data.auth.TmdbAuthState.Error)
+    }
 
     private class FakeSecureKeyStore(
         initial: ApiCredentialsSnapshot,
@@ -477,6 +553,8 @@ class MultiSourceSearchAndOAuthTest {
         override suspend fun getCredential(key: VaultKey): String? =
             when (key) {
                 VaultKey.TMDB_API_KEY -> state.value.tmdbApiKey
+                VaultKey.TMDB_SESSION_ID -> state.value.tmdbSessionId
+                VaultKey.TMDB_ACCOUNT_USERNAME -> state.value.tmdbAccountUsername
                 VaultKey.ANILIST_ACCESS_TOKEN -> state.value.aniListAccessToken
                 VaultKey.ANILIST_CLIENT_ID -> state.value.aniListClientId
                 VaultKey.METRON_USERNAME -> state.value.metronUsername
@@ -491,6 +569,8 @@ class MultiSourceSearchAndOAuthTest {
         override suspend fun saveCredential(key: VaultKey, value: String) {
             state.value = when (key) {
                 VaultKey.TMDB_API_KEY -> state.value.copy(tmdbApiKey = value)
+                VaultKey.TMDB_SESSION_ID -> state.value.copy(tmdbSessionId = value)
+                VaultKey.TMDB_ACCOUNT_USERNAME -> state.value.copy(tmdbAccountUsername = value)
                 VaultKey.ANILIST_ACCESS_TOKEN -> state.value.copy(aniListAccessToken = value)
                 VaultKey.ANILIST_CLIENT_ID -> state.value.copy(aniListClientId = value)
                 VaultKey.METRON_USERNAME -> state.value.copy(metronUsername = value)

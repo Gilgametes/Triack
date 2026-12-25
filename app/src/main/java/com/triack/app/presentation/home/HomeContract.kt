@@ -16,6 +16,10 @@ data class HomeUiState(
     val topTenHero: ImmutableList<UnifiedSearchResult> = persistentListOf(),
     val trendingNow: ImmutableList<UnifiedSearchResult> = persistentListOf(),
     val popularGrid: ImmutableList<UnifiedSearchResult> = persistentListOf(),
+    val catalogPage: Int = 1,
+    val isLoadingMore: Boolean = false,
+    val hasMoreCatalog: Boolean = true,
+    val loadMoreError: String? = null,
     val importedMediaIds: ImmutableSet<String> = persistentSetOf(),
     val missingCredential: MissingCategoryCredential? = null,
     val errorMessage: String? = null,
@@ -24,6 +28,7 @@ data class HomeUiState(
 sealed interface HomeIntent {
     data class SelectCategory(val category: HomeDiscoveryCategory) : HomeIntent
     data object RefreshFeed : HomeIntent
+    data object LoadNextPage : HomeIntent
     data class QuickTrackItem(val item: UnifiedSearchResult) : HomeIntent
     data class OpenItemDetail(val item: UnifiedSearchResult) : HomeIntent
     data object OpenVaultSettings : HomeIntent
